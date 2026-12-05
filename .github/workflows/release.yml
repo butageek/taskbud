@@ -154,6 +154,25 @@ jobs:
           fi
           echo "The exe embeds the UI ($COUNT match)"
 
+      # The UI's other files are embedded the same way, keyed by their path in
+      # dist/. v0.1.0 shipped without /app-icon.png (sidebar logo, empty list):
+      # public/app-icon.png matched the generated `app-icon.png` ignore rule, so
+      # it was never committed and a fresh checkout's dist/ simply lacked it.
+      # Every other gate passed; a broken image reached the user.
+      - name: Refuse an exe that does not embed every file in dist/
+        shell: bash
+        run: |
+          MISSING=0
+          while IFS= read -r file; do
+            COUNT="$(grep -a -c -F -- "${file#./}" target/release/taskbud.exe || true)"
+            if [ "${COUNT:-0}" -lt 1 ]; then
+              echo "target/release/taskbud.exe does not embed dist/$file (is the source file tracked in git?)" >&2
+              MISSING=1
+            fi
+          done < <(cd dist && find . -type f | sort)
+          if [ "$MISSING" -ne 0 ]; then exit 1; fi
+          echo "The exe embeds every file in dist/ ($(find dist -type f | wc -l) files)"
+
       - name: Refuse an exe that needs a DLL we do not ship
         shell: bash
         run: python tools/check_dll_imports.py target/release/taskbud.exe

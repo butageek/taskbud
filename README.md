@@ -103,11 +103,11 @@ npm install
 npm run tauri dev      # Vite + cargo, hot reload
 ```
 
-Scripts: `npm run build` (typecheck + bundle), `npm test` (TS unit tests), `npm run lint`, `cargo test -p taskbud-core` (Rust unit tests), `npm run icon` (regenerate app icons).
+Scripts: `npm run build` (typecheck + bundle), `npm test` (TS unit tests), `npm run lint`, `cargo test -p taskbud-core` (Rust unit tests), `npm run icon` (regenerate the app icons and the in-app `public/app-icon.png`).
 
 ### Releases
 
-Push an annotated `vX.Y.Z` tag whose version matches `Cargo.toml` and `package.json` (`tauri.conf.json` points at `package.json`). [`release.yml`](.github/workflows/release.yml) builds on `windows-latest` **MSVC** with `npx tauri build --no-bundle` and a static CRT, refuses an exe that does not embed the UI or that imports a non-system DLL ([`tools/check_dll_imports.py`](tools/check_dll_imports.py)), and publishes `taskbud-<version>-win64.zip` + `SHA256SUMS.txt` — the two files the one-liner above fetches. CI ([`ci.yml`](.github/workflows/ci.yml)) lints and tests `taskbud-core` and the UI on Ubuntu, and lints the Tauri crate and parses the PowerShell scripts on Windows.
+Push an annotated `vX.Y.Z` tag whose version matches `Cargo.toml` and `package.json` (`tauri.conf.json` points at `package.json`). [`release.yml`](.github/workflows/release.yml) builds on `windows-latest` **MSVC** with `npx tauri build --no-bundle` and a static CRT, refuses an exe that does not embed the UI (or any other file in `dist/`) or that imports a non-system DLL ([`tools/check_dll_imports.py`](tools/check_dll_imports.py)), and publishes `taskbud-<version>-win64.zip` + `SHA256SUMS.txt` — the two files the one-liner above fetches. CI ([`ci.yml`](.github/workflows/ci.yml)) lints and tests `taskbud-core` and the UI on Ubuntu, and lints the Tauri crate and parses the PowerShell scripts on Windows.
 
 ### AI setup
 
