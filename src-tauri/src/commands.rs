@@ -6,7 +6,7 @@ use std::str::FromStr;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-use quicktree_core::{
+use taskbud_core::{
     llm::{LlmClient, LlmConfig},
     models::*,
     secret,

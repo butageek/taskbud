@@ -1,4 +1,4 @@
-//! QuickTree desktop shell (Tauri 2). Thin layer around `quicktree-core`:
+//! Taskbud desktop shell (Tauri 2). Thin layer around `taskbud-core`:
 //! windows, tray, global hotkey, and typed IPC commands.
 
 mod commands;
@@ -6,7 +6,7 @@ mod tray;
 
 use std::{path::PathBuf, sync::Mutex};
 
-use quicktree_core::{db::Db, llm::LlmClient, secret, settings::Settings, CoreError};
+use taskbud_core::{db::Db, llm::LlmClient, secret, settings::Settings, CoreError};
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -32,12 +32,12 @@ impl AppState {
 /// The providers whose API key may live in the OS keychain (see `settings.rs`).
 const KEY_PROVIDERS: [&str; 2] = ["openai", "anthropic"];
 
-/// `QUICKTREE_TRACE=<file>`: append lifecycle events to a file. The release build
+/// `TASKBUD_TRACE=<file>`: append lifecycle events to a file. The release build
 /// has no console, so this is how installer/updater issues get diagnosed in the
 /// field; unset, it costs one `env::var_os` per event.
 fn trace(msg: impl std::fmt::Display) {
     use std::io::Write;
-    if let Some(path) = std::env::var_os("QUICKTREE_TRACE") {
+    if let Some(path) = std::env::var_os("TASKBUD_TRACE") {
         if let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -48,7 +48,7 @@ fn trace(msg: impl std::fmt::Display) {
     }
 }
 
-/// Remove every API key QuickTree stored in the OS credential store — the
+/// Remove every API key Taskbud stored in the OS credential store — the
 /// uninstaller's `--forget-keys` path.
 pub fn forget_keys() -> usize {
     let mut removed = 0;
@@ -93,7 +93,7 @@ pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     trace(format!("starting pid={} args={args:?}", std::process::id()));
 
-    // `quicktree.exe --forget-keys` with no instance running: clear the keychain
+    // `taskbud.exe --forget-keys` with no instance running: clear the keychain
     // entries and exit without ever building a window.
     if args.iter().any(|a| a == "--forget-keys") && !args.iter().any(|a| a == "--quit") {
         forget_keys();
@@ -155,7 +155,7 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let settings = Settings::load(&dir.join("settings.json"))?;
-            let db = Db::open(&dir.join("quicktree.db"))?;
+            let db = Db::open(&dir.join("taskbud.db"))?;
             log::info!("data dir: {}", dir.display());
             app.manage(AppState {
                 db,
@@ -189,7 +189,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("error while building QuickTree")
+        .expect("error while building Taskbud")
         .run(on_event);
 }
 

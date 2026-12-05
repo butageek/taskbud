@@ -14,9 +14,9 @@ pub fn exists<R: Runtime>(app: &AppHandle<R>) -> bool {
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "Open QuickTree", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "Open Taskbud", true, None::<&str>)?;
     let capture = MenuItem::with_id(app, "capture", "Quick capture", true, Some("Alt+Q"))?;
-    let quit = MenuItem::with_id(app, "quit", "Quit QuickTree", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Taskbud", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&show, &capture, &sep, &quit])?;
 
@@ -27,7 +27,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 
     TrayIconBuilder::with_id("main")
         .icon(icon)
-        .tooltip("QuickTree")
+        .tooltip("Taskbud")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {

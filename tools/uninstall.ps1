@@ -1,35 +1,35 @@
-# QuickTree uninstaller - removes what tools/install.ps1 created: the exe (and
+# Taskbud uninstaller - removes what tools/install.ps1 created: the exe (and
 # the LICENSE, README.md next to it), the Start Menu shortcut, the user PATH
 # entry, and the install dir once it is empty. No admin needed.
 #
 # In PowerShell 7:
-#   irm https://raw.githubusercontent.com/butageek/quicktree/main/tools/uninstall.ps1 | iex
+#   irm https://raw.githubusercontent.com/butageek/taskbud/main/tools/uninstall.ps1 | iex
 # Windows PowerShell 5.1 cannot iex a script with a param block - there,
 # download it and run it as a file:
-#   powershell -c "irm https://raw.githubusercontent.com/butageek/quicktree/main/tools/uninstall.ps1 -OutFile $env:TEMP\quicktree-uninstall.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\quicktree-uninstall.ps1"
+#   powershell -c "irm https://raw.githubusercontent.com/butageek/taskbud/main/tools/uninstall.ps1 -OutFile $env:TEMP\taskbud-uninstall.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\taskbud-uninstall.ps1"
 #
-#   powershell -ExecutionPolicy Bypass -File tools\uninstall.ps1 -InstallDir D:\Apps\QuickTree -PurgeData
+#   powershell -ExecutionPolicy Bypass -File tools\uninstall.ps1 -InstallDir D:\Apps\Taskbud -PurgeData
 #
-# Only acts on a folder that holds quicktree.exe: an explicit -InstallDir that
+# Only acts on a folder that holds taskbud.exe: an explicit -InstallDir that
 # does not (a checkout, a shared tools folder) is reported and left alone, and
 # so is "not installed" in the default folder - installed elsewhere? Pass
 # -InstallDir.
 #
-# Your tasks stay: the database and settings live in %APPDATA%\dev.quicktree.app
+# Your tasks stay: the database and settings live in %APPDATA%\dev.taskbud.app
 # and are kept by default, so an uninstall-then-install (or a downgrade) finds
 # everything where it was. -PurgeData deletes that folder too. An AI API key
 # saved from Settings lives in Windows Credential Manager; the uninstaller asks
-# the exe to forget it (`quicktree.exe --forget-keys`) before removing the exe.
+# the exe to forget it (`taskbud.exe --forget-keys`) before removing the exe.
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    # Where QuickTree was installed. Default: %LOCALAPPDATA%\QuickTree
+    # Where Taskbud was installed. Default: %LOCALAPPDATA%\Taskbud
     [string]$InstallDir = '',
 
     # Also delete the app's data folders under %APPDATA%.
     [switch]$PurgeData,
 
-    # Terminate a running QuickTree at once instead of asking it to quit first.
+    # Terminate a running Taskbud at once instead of asking it to quit first.
     [switch]$Force
 )
 
@@ -37,7 +37,7 @@ $ErrorActionPreference = 'Stop'
 
 # Long-form paths: profiles with dots in the name can get an 8.3 short-form
 # LOCALAPPDATA, which trips Remove-Item in Windows PowerShell 5.1.
-$DefaultInstallDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'QuickTree'
+$DefaultInstallDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Taskbud'
 $InstallDirSupplied = $InstallDir -ne ''
 if (-not $InstallDirSupplied) {
     $InstallDir = $DefaultInstallDir
@@ -46,29 +46,29 @@ if (-not $InstallDirSupplied) {
 function Write-Step([string]$msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
 function Write-Note([string]$msg) { Write-Host "    $msg" -ForegroundColor DarkGray }
 
-function Get-QuickTreeProcesses {
+function Get-TaskbudProcesses {
     try {
-        return @(Get-Process -Name 'quicktree' -ErrorAction SilentlyContinue)
+        return @(Get-Process -Name 'taskbud' -ErrorAction SilentlyContinue)
     }
     catch { return @() }
 }
 
-# Graceful first (`quicktree.exe --quit` = the tray's Quit, clean tray-icon
+# Graceful first (`taskbud.exe --quit` = the tray's Quit, clean tray-icon
 # removal), force after a grace period. Same code as the installer's.
-function Stop-QuickTree {
+function Stop-Taskbud {
     param([string]$ExePath)
-    $procs = @(Get-QuickTreeProcesses)
+    $procs = @(Get-TaskbudProcesses)
     if ($procs.Count -eq 0) { return }
 
-    Write-Note "closing the running QuickTree ($($procs.Count) process(es))"
+    Write-Note "closing the running Taskbud ($($procs.Count) process(es))"
     if (-not $Force -and (Test-Path -LiteralPath $ExePath)) {
         try { Start-Process -FilePath $ExePath -ArgumentList '--quit' | Out-Null } catch { }
         $deadline = (Get-Date).AddSeconds(5)
-        while ((Get-Date) -lt $deadline -and @(Get-QuickTreeProcesses).Count -gt 0) {
+        while ((Get-Date) -lt $deadline -and @(Get-TaskbudProcesses).Count -gt 0) {
             Start-Sleep -Milliseconds 250
         }
     }
-    $left = @(Get-QuickTreeProcesses)
+    $left = @(Get-TaskbudProcesses)
     if ($left.Count -gt 0) {
         Write-Note 'still running: terminating'
         try { $left | Stop-Process -Force -ErrorAction SilentlyContinue } catch { }
@@ -109,14 +109,14 @@ function Set-UserPath([string]$value, [string]$kind) {
     # write: a failure (Add-Type without a compiler, on Server Core) is a
     # warning, not an abort.
     try {
-        if (-not ('QuickTree.NativeMethods' -as [type])) {
-            Add-Type -Namespace QuickTree -Name NativeMethods -MemberDefinition @'
+        if (-not ('Taskbud.NativeMethods' -as [type])) {
+            Add-Type -Namespace Taskbud -Name NativeMethods -MemberDefinition @'
 [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
 public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
 '@
         }
         $result = [UIntPtr]::Zero
-        [void][QuickTree.NativeMethods]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+        [void][Taskbud.NativeMethods]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
     }
     catch {
         Write-Warning "could not broadcast the PATH change; new terminals see it after the next sign-in ($_)."
@@ -125,7 +125,7 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wP
 
 function Remove-StartMenuShortcut {
     Write-Step 'Removing the Start Menu shortcut'
-    $shortcutPath = Join-Path ([Environment]::GetFolderPath('Programs')) 'QuickTree.lnk'
+    $shortcutPath = Join-Path ([Environment]::GetFolderPath('Programs')) 'Taskbud.lnk'
     if (Test-Path -LiteralPath $shortcutPath) {
         try { Remove-Item -LiteralPath $shortcutPath -Force } catch { Write-Warning "could not remove the Start Menu shortcut: $_" }
     }
@@ -157,7 +157,7 @@ function Remove-IfEmpty([string]$dir) {
 
 function Remove-InstallFiles([string]$dir) {
     Write-Step "Removing $dir"
-    foreach ($name in @('quicktree.exe', 'LICENSE', 'README.md', 'quicktree.exe.new')) {
+    foreach ($name in @('taskbud.exe', 'LICENSE', 'README.md', 'taskbud.exe.new')) {
         $path = Join-Path $dir $name
         if (Test-Path -LiteralPath $path) {
             try { Remove-Item -LiteralPath $path -Force } catch { Write-Warning "could not remove ${path}: $_" }
@@ -166,7 +166,7 @@ function Remove-InstallFiles([string]$dir) {
     Remove-IfEmpty $dir
 }
 
-# The API key QuickTree saved from its Settings page lives in Windows
+# The API key Taskbud saved from its Settings page lives in Windows
 # Credential Manager, which only the app knows how to name - so ask it to
 # forget before the exe goes. Best effort: nothing saved, or an exe that
 # cannot start, is fine.
@@ -178,28 +178,28 @@ function Remove-SavedApiKey([string]$ExePath) {
         # without ever building a window; -Wait so the exe is gone before removal.
         Start-Process -FilePath $ExePath -ArgumentList '--forget-keys' -Wait | Out-Null
     }
-    catch { Write-Warning "could not ask QuickTree to forget its API key ($_); remove it from Credential Manager if you want it gone." }
+    catch { Write-Warning "could not ask Taskbud to forget its API key ($_); remove it from Credential Manager if you want it gone." }
 }
 
 # --------------------------------------------------------------- main ------
-$targetExe = Join-Path $InstallDir 'quicktree.exe'
+$targetExe = Join-Path $InstallDir 'taskbud.exe'
 if (-not (Test-Path -LiteralPath $targetExe)) {
-    $hint = if ($InstallDirSupplied) { ' Pass the folder QuickTree was installed to.' } else { ' Installed elsewhere? Pass -InstallDir <folder>.' }
-    Write-Host "No QuickTree in $InstallDir - nothing to uninstall.$hint" -ForegroundColor Yellow
+    $hint = if ($InstallDirSupplied) { ' Pass the folder Taskbud was installed to.' } else { ' Installed elsewhere? Pass -InstallDir <folder>.' }
+    Write-Host "No Taskbud in $InstallDir - nothing to uninstall.$hint" -ForegroundColor Yellow
 }
 else {
-    Stop-QuickTree -ExePath $targetExe
+    Stop-Taskbud -ExePath $targetExe
     Remove-SavedApiKey -ExePath $targetExe
     Remove-StartMenuShortcut
     Remove-PathEntry $InstallDir
     Remove-InstallFiles $InstallDir
-    Write-Host 'QuickTree uninstalled.' -ForegroundColor Green
+    Write-Host 'Taskbud uninstalled.' -ForegroundColor Green
 }
 
 if ($PurgeData) {
-    # dev.quicktree.app: the Tauri identifier - holds quicktree.db (every task)
+    # dev.taskbud.app: the Tauri identifier - holds taskbud.db (every task)
     # and settings.json (provider, theme, hotkey). Deleted only on request.
-    $dataDir = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'dev.quicktree.app'
+    $dataDir = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'dev.taskbud.app'
     if (Test-Path -LiteralPath $dataDir) {
         Write-Step "Removing $dataDir"
         try { Remove-Item -LiteralPath $dataDir -Recurse -Force } catch { Write-Warning "could not remove ${dataDir}: $_" }

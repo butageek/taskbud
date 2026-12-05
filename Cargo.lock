@@ -2923,39 +2923,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "quicktree"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "env_logger",
- "log",
- "quicktree-core",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-notification",
- "tauri-plugin-single-instance",
- "tauri-plugin-window-state",
-]
-
-[[package]]
-name = "quicktree-core"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "keyring",
- "log",
- "rusqlite",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "ureq",
- "uuid",
-]
-
-[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3771,6 +3738,39 @@ name = "target-lexicon"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
+
+[[package]]
+name = "taskbud"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "env_logger",
+ "log",
+ "serde",
+ "serde_json",
+ "taskbud-core",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-notification",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-window-state",
+]
+
+[[package]]
+name = "taskbud-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "keyring",
+ "log",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "ureq",
+ "uuid",
+]
 
 [[package]]
 name = "tauri"

@@ -1,20 +1,20 @@
 [package]
-name = "quicktree"
-description = "QuickTree — fast hierarchical todos with AI breakdown and list/board/timeline views"
+name = "taskbud"
+description = "Taskbud — fast hierarchical todos with AI breakdown and list/board/timeline views"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-default-run = "quicktree"
+default-run = "taskbud"
 
 [lib]
-name = "quicktree_lib"
+name = "taskbud_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-quicktree-core = { path = "../core" }
+taskbud-core = { path = "../core" }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"

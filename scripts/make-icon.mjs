@@ -1,4 +1,4 @@
-// Generates app-icon.png (1024x1024) for QuickTree with zero dependencies:
+// Generates app-icon.png (1024x1024) for Taskbud with zero dependencies:
 // a tiny anti-aliased shape rasterizer + minimal PNG encoder.
 // Run: `npm run icon`  (also invokes `tauri icon` to derive every platform size)
 import { deflateSync, crc32 } from "node:zlib";

@@ -1,8 +1,8 @@
 {
-  "name": "quicktree",
+  "name": "taskbud",
   "private": true,
   "version": "0.1.0",
-  "description": "QuickTree — fast hierarchical todo app with AI breakdown, list/kanban/timeline views",
+  "description": "Taskbud — fast hierarchical todo app with AI breakdown, list/kanban/timeline views",
   "license": "MIT",
   "type": "module",
   "scripts": {

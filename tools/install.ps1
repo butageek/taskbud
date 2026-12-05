@@ -1,62 +1,62 @@
-# QuickTree installer - per-user, no admin. The SAME script is the in-place
+# Taskbud installer - per-user, no admin. The SAME script is the in-place
 # upgrade: run it again over an existing install.
 #
 # Easiest install or upgrade, in PowerShell 7 (downloads the latest release
-# from GitHub and starts QuickTree):
-#   irm https://raw.githubusercontent.com/butageek/quicktree/main/tools/install.ps1 | iex
+# from GitHub and starts Taskbud):
+#   irm https://raw.githubusercontent.com/butageek/taskbud/main/tools/install.ps1 | iex
 # Windows PowerShell 5.1 cannot iex a script with a param block - there,
 # download it and run it as a file:
-#   powershell -c "irm https://raw.githubusercontent.com/butageek/quicktree/main/tools/install.ps1 -OutFile $env:TEMP\quicktree-install.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\quicktree-install.ps1"
+#   powershell -c "irm https://raw.githubusercontent.com/butageek/taskbud/main/tools/install.ps1 -OutFile $env:TEMP\taskbud-install.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\taskbud-install.ps1"
 #
 # More control:
 #   powershell -ExecutionPolicy Bypass -File tools\install.ps1 -Version 0.1.0
-#   powershell -ExecutionPolicy Bypass -File tools\install.ps1 -DownloadUrl https://github.com/butageek/quicktree/releases/download/v0.1.0/quicktree-0.1.0-win64.zip
-#   powershell -ExecutionPolicy Bypass -File tools\install.ps1 -InstallDir D:\Apps\QuickTree -AddToPath
+#   powershell -ExecutionPolicy Bypass -File tools\install.ps1 -DownloadUrl https://github.com/butageek/taskbud/releases/download/v0.1.0/taskbud-0.1.0-win64.zip
+#   powershell -ExecutionPolicy Bypass -File tools\install.ps1 -InstallDir D:\Apps\Taskbud -AddToPath
 #
 # Where the build comes from, in order:
-#   1. -DownloadUrl          a quicktree-<version>-win64.zip release asset
+#   1. -DownloadUrl          a taskbud-<version>-win64.zip release asset
 #                            (https only; GITHUB_TOKEN goes to GitHub hosts only)
 #   2. -Version              that release's zip (no API call)
-#   3. the latest release of -Repo: its quicktree-*-win64.zip asset
+#   3. the latest release of -Repo: its taskbud-*-win64.zip asset
 # The zip's SHA-256 is verified against the release's SHA256SUMS.txt
 # (-SkipChecksum installs unverified).
 #
 # What it does:
-#   1. Asks a running QuickTree to quit (`quicktree.exe --quit`: the running
+#   1. Asks a running Taskbud to quit (`taskbud.exe --quit`: the running
 #      instance removes its tray icon and exits), terminates it after a grace
 #      period if it is still there (-Force skips the wait), and replaces
-#      quicktree.exe in %LOCALAPPDATA%\QuickTree (copied beside it, then
+#      taskbud.exe in %LOCALAPPDATA%\Taskbud (copied beside it, then
 #      renamed over it - never a half-written exe)
 #   2. Creates the Start Menu shortcut; -AddToPath also adds the install dir
 #      to the user PATH
-#   3. Starts QuickTree (-NoLaunch to skip)
+#   3. Starts Taskbud (-NoLaunch to skip)
 #
-# QuickTree's data (the SQLite task database and settings.json) lives in
-# %APPDATA%\dev.quicktree.app and is never touched by an install, upgrade or
+# Taskbud's data (the SQLite task database and settings.json) lives in
+# %APPDATA%\dev.taskbud.app and is never touched by an install, upgrade or
 # uninstall - tools/uninstall.ps1 -PurgeData deletes it. The install dir only
-# ever holds quicktree.exe, LICENSE and README.md.
+# ever holds taskbud.exe, LICENSE and README.md.
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
     # Release version to install (vX.Y.Z or X.Y.Z) instead of the latest.
     [string]$Version = '',
 
-    # Direct URL to a quicktree-<version>-win64.zip release asset.
+    # Direct URL to a taskbud-<version>-win64.zip release asset.
     [string]$DownloadUrl = '',
 
-    # Where to install. Default: %LOCALAPPDATA%\QuickTree
+    # Where to install. Default: %LOCALAPPDATA%\Taskbud
     [string]$InstallDir = '',
 
     # GitHub repo (owner/name) to fetch releases from.
-    [string]$Repo = 'butageek/quicktree',
+    [string]$Repo = 'butageek/taskbud',
 
-    # Terminate a running QuickTree at once instead of asking it to quit first.
+    # Terminate a running Taskbud at once instead of asking it to quit first.
     [switch]$Force,
 
-    # Also add the install dir to the user PATH (lets you type `quicktree`).
+    # Also add the install dir to the user PATH (lets you type `taskbud`).
     [switch]$AddToPath,
 
-    # Do not start QuickTree afterwards.
+    # Do not start Taskbud afterwards.
     [switch]$NoLaunch,
 
     # Install without verifying SHA256SUMS.txt.
@@ -76,7 +76,7 @@ $ProgressPreference = 'SilentlyContinue'
 # we do not want a short path baked into the shortcut either.
 $TempRoot = (Resolve-Path -LiteralPath $env:TEMP).Path
 if ($InstallDir -eq '') {
-    $InstallDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'QuickTree'
+    $InstallDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Taskbud'
 }
 
 function Write-Step([string]$msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
@@ -93,7 +93,7 @@ function Test-GithubHost([string]$Url) {
 }
 
 function Get-GithubHeaders([string]$Url) {
-    $headers = @{ 'User-Agent' = 'quicktree-installer' }
+    $headers = @{ 'User-Agent' = 'taskbud-installer' }
     if ($env:GITHUB_TOKEN -and (Test-GithubHost $Url)) {
         $headers['Authorization'] = "token $env:GITHUB_TOKEN"
     }
@@ -108,8 +108,8 @@ function Resolve-Release {
             throw "-DownloadUrl must be an https:// URL (got '$DownloadUrl')."
         }
         $name = (($DownloadUrl -split '\?')[0].TrimEnd('/') -split '/')[-1]
-        if ($name -notmatch '^quicktree-[\w.\-]+-win64\.zip$') {
-            throw "-DownloadUrl must point at a quicktree-<version>-win64.zip asset (got '$DownloadUrl')."
+        if ($name -notmatch '^taskbud-[\w.\-]+-win64\.zip$') {
+            throw "-DownloadUrl must point at a taskbud-<version>-win64.zip asset (got '$DownloadUrl')."
         }
         $sums = $DownloadUrl.Substring(0, $DownloadUrl.LastIndexOf('/') + 1) + 'SHA256SUMS.txt'
         return [pscustomobject]@{ ZipUrl = $DownloadUrl; Name = $name; SumsUrl = $sums; Version = '' }
@@ -121,7 +121,7 @@ function Resolve-Release {
         }
         $base = "https://github.com/$Repo/releases/download/v$v"
         return [pscustomobject]@{
-            ZipUrl = "$base/quicktree-$v-win64.zip"; Name = "quicktree-$v-win64.zip"
+            ZipUrl = "$base/taskbud-$v-win64.zip"; Name = "taskbud-$v-win64.zip"
             SumsUrl = "$base/SHA256SUMS.txt"; Version = $v
         }
     }
@@ -129,10 +129,10 @@ function Resolve-Release {
     $api = "https://api.github.com/repos/$Repo/releases/latest"
     $release = Invoke-RestMethod -Uri $api -Headers (Get-GithubHeaders $api)
     $asset = $release.assets |
-        Where-Object { $_.name -match '^quicktree-[\w.\-]+-win64\.zip$' } |
+        Where-Object { $_.name -match '^taskbud-[\w.\-]+-win64\.zip$' } |
         Select-Object -First 1
     if (-not $asset) {
-        throw "No quicktree-*-win64.zip asset on the latest release of $Repo ($($release.tag_name))."
+        throw "No taskbud-*-win64.zip asset on the latest release of $Repo ($($release.tag_name))."
     }
     $sums = $release.assets |
         Where-Object { $_.name -eq 'SHA256SUMS.txt' } |
@@ -177,7 +177,7 @@ function Assert-Checksum {
 function Save-Zip {
     param([string]$Url)
     Write-Step "Downloading $Url"
-    $path = Join-Path $TempRoot ('quicktree-download-' + [guid]::NewGuid().ToString('N') + '.zip')
+    $path = Join-Path $TempRoot ('taskbud-download-' + [guid]::NewGuid().ToString('N') + '.zip')
     Invoke-WebRequest -Uri $Url -OutFile $path -Headers (Get-GithubHeaders $Url) -UseBasicParsing
     return $path
 }
@@ -197,42 +197,42 @@ function Expand-Zip {
         $kind = $_.Exception.GetType().Name
         throw "cannot extract the downloaded archive ($kind): $ZipPath is not a valid zip - $_"
     }
-    $exe = Get-ChildItem -LiteralPath $Destination -Recurse -Filter 'quicktree.exe' | Select-Object -First 1
+    $exe = Get-ChildItem -LiteralPath $Destination -Recurse -Filter 'taskbud.exe' | Select-Object -First 1
     if (-not $exe) {
-        throw 'quicktree.exe not found inside the downloaded archive.'
+        throw 'taskbud.exe not found inside the downloaded archive.'
     }
     return $exe.FullName
 }
 
 # ------------------------------------------------------------ process ------
-function Get-QuickTreeProcesses {
+function Get-TaskbudProcesses {
     try {
-        return @(Get-Process -Name 'quicktree' -ErrorAction SilentlyContinue)
+        return @(Get-Process -Name 'taskbud' -ErrorAction SilentlyContinue)
     }
     catch { return @() }
 }
 
-# Graceful first: `quicktree.exe --quit` is handed to the running instance
+# Graceful first: `taskbud.exe --quit` is handed to the running instance
 # (single-instance plugin), which removes its tray icon and exits - the tray's
 # own Quit. A force-killed tray app leaves a ghost icon until the mouse
 # touches it, so the graceful path is the one that matters; force after a
 # grace period covers an instance that ignores the request.
-function Stop-QuickTree {
+function Stop-Taskbud {
     param([string]$ExePath)
-    $procs = @(Get-QuickTreeProcesses)
+    $procs = @(Get-TaskbudProcesses)
     if ($procs.Count -eq 0) { return }
 
-    Write-Note "closing the running QuickTree ($($procs.Count) process(es))"
+    Write-Note "closing the running Taskbud ($($procs.Count) process(es))"
     if (-not $Force -and (Test-Path -LiteralPath $ExePath)) {
         # GUI-subsystem exe: Start-Process returns at once, and the second
         # instance exits by itself after handing over `--quit`.
         try { Start-Process -FilePath $ExePath -ArgumentList '--quit' | Out-Null } catch { }
         $deadline = (Get-Date).AddSeconds(5)
-        while ((Get-Date) -lt $deadline -and @(Get-QuickTreeProcesses).Count -gt 0) {
+        while ((Get-Date) -lt $deadline -and @(Get-TaskbudProcesses).Count -gt 0) {
             Start-Sleep -Milliseconds 250
         }
     }
-    $left = @(Get-QuickTreeProcesses)
+    $left = @(Get-TaskbudProcesses)
     if ($left.Count -gt 0) {
         Write-Note 'still running: terminating'
         try { $left | Stop-Process -Force -ErrorAction SilentlyContinue } catch { }
@@ -278,14 +278,14 @@ function Set-UserPath([string]$value, [string]$kind) {
     # SMTO_ABORTIFHUNG. Cosmetic on top of the registry write: a failure
     # (Add-Type without a compiler, on Server Core) is a warning, not an abort.
     try {
-        if (-not ('QuickTree.NativeMethods' -as [type])) {
-            Add-Type -Namespace QuickTree -Name NativeMethods -MemberDefinition @'
+        if (-not ('Taskbud.NativeMethods' -as [type])) {
+            Add-Type -Namespace Taskbud -Name NativeMethods -MemberDefinition @'
 [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
 public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
 '@
         }
         $result = [UIntPtr]::Zero
-        [void][QuickTree.NativeMethods]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+        [void][Taskbud.NativeMethods]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
     }
     catch {
         Write-Warning "could not broadcast the PATH change; new terminals see it after the next sign-in ($_)."
@@ -318,22 +318,22 @@ try {
     $zip = Save-Zip -Url $release.ZipUrl
     $tempDirs += $zip
     Assert-Checksum -ZipPath $zip -AssetName $release.Name -SumsUrl $release.SumsUrl
-    $extractDir = Join-Path $TempRoot ('quicktree-install-' + [guid]::NewGuid().ToString('N'))
+    $extractDir = Join-Path $TempRoot ('taskbud-install-' + [guid]::NewGuid().ToString('N'))
     $tempDirs += $extractDir
     $exe = Expand-Zip -ZipPath $zip -Destination $extractDir
     $binDir = Split-Path -Parent $exe
 
-    $isUpgrade = Test-Path -LiteralPath (Join-Path $InstallDir 'quicktree.exe')
+    $isUpgrade = Test-Path -LiteralPath (Join-Path $InstallDir 'taskbud.exe')
     if ($isUpgrade) { Write-Step "Upgrading $InstallDir" }
     else { Write-Step "Installing to $InstallDir" }
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
     $InstallDir = (Resolve-Path -LiteralPath $InstallDir).Path
-    $targetExe = Join-Path $InstallDir 'quicktree.exe'
+    $targetExe = Join-Path $InstallDir 'taskbud.exe'
 
-    Stop-QuickTree -ExePath $targetExe
+    Stop-Taskbud -ExePath $targetExe
 
     # Copy beside the target, then rename over it: a half-written exe never
-    # sits at quicktree.exe, whatever happens during the copy. Same folder, so
+    # sits at taskbud.exe, whatever happens during the copy. Same folder, so
     # the move is a rename; -Force overwrites the old file (PS 5.1 and 7).
     $staged = "$targetExe.new"
     try {
@@ -356,16 +356,16 @@ try {
         }
     }
 
-    # Start Menu shortcut: puts QuickTree in the system app list, and the
-    # in-app update's "Releases page" / README point people at Start > QuickTree.
+    # Start Menu shortcut: puts Taskbud in the system app list, and the
+    # in-app update's "Releases page" / README point people at Start > Taskbud.
     Write-Step 'Creating the Start Menu shortcut'
-    $shortcutPath = Join-Path ([Environment]::GetFolderPath('Programs')) 'QuickTree.lnk'
+    $shortcutPath = Join-Path ([Environment]::GetFolderPath('Programs')) 'Taskbud.lnk'
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($shortcutPath)
     $shortcut.TargetPath = $targetExe
     $shortcut.WorkingDirectory = $InstallDir
     $shortcut.IconLocation = "$targetExe,0"
-    $shortcut.Description = 'QuickTree - hierarchical todos with AI breakdown'
+    $shortcut.Description = 'Taskbud - hierarchical todos with AI breakdown'
     $shortcut.Save()
 
     if ($AddToPath) { Add-InstallDirToUserPath $InstallDir }
@@ -382,16 +382,16 @@ finally {
 
 # ------------------------------------------------------------ launch -------
 if (-not $NoLaunch) {
-    Write-Step 'Starting QuickTree'
+    Write-Step 'Starting Taskbud'
     Start-Sleep -Milliseconds 300 # let the old instance's tray icon go
     Start-Process -FilePath $targetExe | Out-Null
 }
 
 Write-Host ''
 $versionText = $release.Version
-if (-not $versionText) { $versionText = $release.Name -replace '^quicktree-(.+)-win64\.zip$', '$1' }
-if ($isUpgrade) { Write-Host "QuickTree upgraded to $versionText." -ForegroundColor Green }
-else { Write-Host "QuickTree $versionText installed." -ForegroundColor Green }
+if (-not $versionText) { $versionText = $release.Name -replace '^taskbud-(.+)-win64\.zip$', '$1' }
+if ($isUpgrade) { Write-Host "Taskbud upgraded to $versionText." -ForegroundColor Green }
+else { Write-Host "Taskbud $versionText installed." -ForegroundColor Green }
 Write-Host 'It sits in the tray: press Alt+Q anywhere to capture a task, Ctrl+K inside to search.'
 Write-Host 'AI breakdown: open Settings (gear, bottom-left) to pick a provider and add an API key.'
 if ($NoLaunch) { Write-Host "Start it from the Start menu or: `"$targetExe`"" }

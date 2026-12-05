@@ -1,4 +1,4 @@
-//! `quicktree-core` — platform-independent domain logic for QuickTree.
+//! `taskbud-core` — platform-independent domain logic for Taskbud.
 //!
 //! Kept free of Tauri/OS dependencies so it can be unit-tested anywhere; the
 //! `src-tauri` crate is a thin shell (windows, tray, hotkeys, IPC) around it.
@@ -19,7 +19,7 @@ mod tests {
 
     #[test]
     fn settings_round_trip() {
-        let dir = std::env::temp_dir().join(format!("quicktree-test-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("taskbud-test-{}", uuid::Uuid::new_v4()));
         let path = dir.join("settings.json");
         let s = settings::Settings {
             theme: "dark".into(),

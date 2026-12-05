@@ -12,7 +12,7 @@ use crate::{
     models::{AiBreakdown, AiSubtask},
 };
 
-pub const SYSTEM_BREAKDOWN: &str = "You are QuickTree's planning assistant. The user gives you a task or a rough note. \
+pub const SYSTEM_BREAKDOWN: &str = "You are Taskbud's planning assistant. The user gives you a task or a rough note. \
 Produce a concise breakdown: a short main-task title (max 80 characters) and 3-8 concrete, actionable subtasks in logical order. \
 Each subtask has an imperative title (max 100 characters), optional one-sentence notes, and an optional estimate_minutes (integer). \
 Prefer outcomes over vague steps, never repeat the main task as a subtask, and never add commentary. \

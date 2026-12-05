@@ -1,16 +1,16 @@
 //! API keys live in the OS credential store (Windows Credential Manager,
 //! macOS Keychain, Linux keyutils/secret-service via the `keyring` crate) — never
 //! in settings files or the webview. Environment variables are a fallback for
-//! headless setups: `QUICKTREE_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`.
+//! headless setups: `TASKBUD_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`.
 
 use keyring::{Entry, Error as KeyringError};
 
 use crate::error::{CoreError, Result};
 
-const SERVICE: &str = "QuickTree";
+const SERVICE: &str = "Taskbud";
 
 fn entry(provider: &str) -> Result<Entry> {
-    Entry::new(SERVICE, &format!("quicktree:{provider}:api-key"))
+    Entry::new(SERVICE, &format!("taskbud:{provider}:api-key"))
         .map_err(|e| CoreError::Keyring(e.to_string()))
 }
 
@@ -57,13 +57,13 @@ pub fn get_api_key(provider: &str) -> Result<Option<String>> {
 
 fn env_key(provider: &str) -> Option<String> {
     let env = match provider {
-        "anthropic" => ["QUICKTREE_API_KEY", "ANTHROPIC_API_KEY"]
+        "anthropic" => ["TASKBUD_API_KEY", "ANTHROPIC_API_KEY"]
             .iter()
             .find_map(|k| std::env::var(k).ok()),
-        "openai" => ["QUICKTREE_API_KEY", "OPENAI_API_KEY"]
+        "openai" => ["TASKBUD_API_KEY", "OPENAI_API_KEY"]
             .iter()
             .find_map(|k| std::env::var(k).ok()),
-        _ => std::env::var("QUICKTREE_API_KEY").ok(),
+        _ => std::env::var("TASKBUD_API_KEY").ok(),
     };
     env.map(|k| k.trim().to_string()).filter(|k| !k.is_empty())
 }

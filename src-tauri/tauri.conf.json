@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "QuickTree",
+  "productName": "Taskbud",
   "version": "../package.json",
-  "identifier": "dev.quicktree.app",
+  "identifier": "dev.taskbud.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "QuickTree",
+        "title": "Taskbud",
         "width": 1280,
         "height": 800,
         "minWidth": 900,
@@ -34,7 +34,7 @@
     "targets": ["nsis", "msi"],
     "category": "Productivity",
     "shortDescription": "Fast hierarchical todos with AI breakdown",
-    "longDescription": "QuickTree is a fast, keyboard-first hierarchical todo app for Windows with AI-powered task breakdown and list, kanban and timeline views.",
+    "longDescription": "Taskbud is a fast, keyboard-first hierarchical todo app for Windows with AI-powered task breakdown and list, kanban and timeline views.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

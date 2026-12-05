@@ -1,7 +1,7 @@
-# Release: pushing a version tag (v0.1.0) builds QuickTree on windows-latest
+# Release: pushing a version tag (v0.1.0) builds Taskbud on windows-latest
 # MSVC and publishes a GitHub Release with three files:
 #
-#   quicktree-<version>-win64.zip   the portable exe (+ LICENSE, README) — the
+#   taskbud-<version>-win64.zip   the portable exe (+ LICENSE, README) — the
 #                                   install unit, what tools/install.ps1 fetches
 #   SHA256SUMS.txt                  checksum of the zip — the installer refuses
 #                                   a zip that does not match it
@@ -29,7 +29,7 @@
 #   `shell: bash` finds on a Windows runner is GNU tar, whose `-a` does not
 #   make a zip. The archive is read back (testzip) before the release exists.
 #
-# The asset name pattern `quicktree-<version>-win64.zip` is a contract with
+# The asset name pattern `taskbud-<version>-win64.zip` is a contract with
 # tools/install.ps1 and README.md — rename it there too if it ever changes here.
 #
 # Version truth: the tag must equal both `[workspace.package] version` in
@@ -123,8 +123,8 @@ jobs:
       # dist/ and load it. --no-bundle skips the NSIS/MSI installers (the
       # portable exe is the install unit); the CLI runs beforeBuildCommand
       # itself (npm run build → tsc + vite). The exe lands in the workspace
-      # target dir: target/release/quicktree.exe.
-      - name: Build QuickTree (Tauri CLI, MSVC, static CRT)
+      # target dir: target/release/taskbud.exe.
+      - name: Build Taskbud (Tauri CLI, MSVC, static CRT)
         shell: bash
         run: npx tauri build --no-bundle
         env:
@@ -146,9 +146,9 @@ jobs:
             exit 1
           fi
           echo "UI entry asset: $ASSET"
-          COUNT="$(grep -a -c -F -- "assets/$ASSET" target/release/quicktree.exe || true)"
+          COUNT="$(grep -a -c -F -- "assets/$ASSET" target/release/taskbud.exe || true)"
           if [ "${COUNT:-0}" -lt 1 ]; then
-            echo "target/release/quicktree.exe does not embed the UI (assets/$ASSET not found)." >&2
+            echo "target/release/taskbud.exe does not embed the UI (assets/$ASSET not found)." >&2
             echo "A plain cargo build leaves tauri in dev mode: the window loads localhost:1420." >&2
             exit 1
           fi
@@ -156,7 +156,7 @@ jobs:
 
       - name: Refuse an exe that needs a DLL we do not ship
         shell: bash
-        run: python tools/check_dll_imports.py target/release/quicktree.exe
+        run: python tools/check_dll_imports.py target/release/taskbud.exe
 
       - name: Package (zip + SHA256SUMS.txt; notes.md came from the tag step)
         shell: bash
@@ -164,8 +164,8 @@ jobs:
           # release-out/, never dist/: Vite owns dist/ and empties it on every build.
           VER="${GITHUB_REF_NAME#v}"
           mkdir -p release-out
-          python tools/package.py target/release/quicktree.exe "$VER" release-out
-          (cd release-out && sha256sum "quicktree-${VER}-win64.zip" > SHA256SUMS.txt)
+          python tools/package.py target/release/taskbud.exe "$VER" release-out
+          (cd release-out && sha256sum "taskbud-${VER}-win64.zip" > SHA256SUMS.txt)
           ls -l release-out
           cat release-out/SHA256SUMS.txt
 
@@ -179,9 +179,9 @@ jobs:
           TAG="$GITHUB_REF_NAME"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG exists: refreshing its assets, notes and latest mark"
-            gh release upload "$TAG" release-out/quicktree-*-win64.zip release-out/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" release-out/taskbud-*-win64.zip release-out/SHA256SUMS.txt --clobber
             gh release edit "$TAG" --notes-file release-out/notes.md --latest
           else
-            gh release create "$TAG" release-out/quicktree-*-win64.zip release-out/SHA256SUMS.txt \
+            gh release create "$TAG" release-out/taskbud-*-win64.zip release-out/SHA256SUMS.txt \
               --title "$TAG" --notes-file release-out/notes.md --latest
           fi

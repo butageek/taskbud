@@ -1,7 +1,7 @@
 # Continuous integration. Runs on pull requests, manual dispatch, and every
 # push to main. Releases are cut by release.yml (tag `v*`).
 #
-#   rust          Ubuntu: fmt, clippy + unit tests for quicktree-core (the
+#   rust          Ubuntu: fmt, clippy + unit tests for taskbud-core (the
 #                 platform-independent crate), the release gate's own tests,
 #                 and the UI (type-check, unit tests, bundle, lint).
 #   app-windows   windows-latest (MSVC): the Tauri crate linted (debug and
@@ -40,10 +40,10 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Clippy (core)
-        run: cargo clippy -p quicktree-core --all-targets -- -D warnings
+        run: cargo clippy -p taskbud-core --all-targets -- -D warnings
 
       - name: "Unit tests (core: ordering, db/FTS5, LLM parsing, settings)"
-        run: cargo test -p quicktree-core
+        run: cargo test -p taskbud-core
 
       # The release gate (tools/check_dll_imports.py) has no exe to run on
       # until release.yml; its parser and allowlist are tested on synthetic PEs.
@@ -105,12 +105,12 @@ jobs:
           npm run build
 
       - name: Clippy (superset of cargo check) for the app crate
-        run: cargo clippy -p quicktree --all-targets -- -D warnings
+        run: cargo clippy -p taskbud --all-targets -- -D warnings
 
       # LTO/codegen settings of the release profile can surface warnings the
       # debug profile does not; this is the profile release.yml ships.
       - name: Clippy, release profile
-        run: cargo clippy --release -p quicktree --all-targets -- -D warnings
+        run: cargo clippy --release -p taskbud --all-targets -- -D warnings
 
       # The installer and uninstaller are `irm | iex`'d by users; nothing else
       # compiles them, so parse them here.

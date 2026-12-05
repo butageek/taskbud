@@ -92,7 +92,7 @@ class Allowlist(unittest.TestCase):
 class ImportTable(unittest.TestCase):
     def read(self, data, **kwargs):
         with tempfile.TemporaryDirectory() as tmp:
-            exe = pathlib.Path(tmp) / "quicktree.exe"
+            exe = pathlib.Path(tmp) / "taskbud.exe"
             exe.write_bytes(data(**kwargs) if callable(data) else data)
             return gate.import_table(str(exe))
 
@@ -125,7 +125,7 @@ class Main(unittest.TestCase):
 
     def test_system_only_exe_passes_and_lists_the_imports(self):
         with tempfile.TemporaryDirectory() as tmp:
-            exe = str(pathlib.Path(tmp) / "quicktree.exe")
+            exe = str(pathlib.Path(tmp) / "taskbud.exe")
             with open(exe, "wb") as f:
                 f.write(make_pe([b"KERNEL32.dll", b"msimg32.dll", b"user32.dll"]))
             code, out = self.run_gate(exe)
@@ -136,7 +136,7 @@ class Main(unittest.TestCase):
 
     def test_exe_with_a_foreign_dll_is_refused_by_name(self):
         with tempfile.TemporaryDirectory() as tmp:
-            exe = str(pathlib.Path(tmp) / "quicktree.exe")
+            exe = str(pathlib.Path(tmp) / "taskbud.exe")
             with open(exe, "wb") as f:
                 f.write(make_pe([b"kernel32.dll", b"WebView2Loader.dll", b"vcruntime140.dll"]))
             code, out = self.run_gate(exe)
@@ -146,7 +146,7 @@ class Main(unittest.TestCase):
 
     def test_unreadable_input_fails_with_the_reason(self):
         with tempfile.TemporaryDirectory() as tmp:
-            exe = pathlib.Path(tmp) / "quicktree.exe"
+            exe = pathlib.Path(tmp) / "taskbud.exe"
             exe.write_bytes(b"not an exe")
             code, out = self.run_gate(str(exe))
         self.assertEqual(code, 1, out)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail if quicktree.exe imports any DLL outside the Windows system set.
+"""Fail if taskbud.exe imports any DLL outside the Windows system set.
 
 Prevents shipping releases that die at startup with STATUS_DLL_NOT_FOUND
 (0xC0000135) on machines lacking a redistributable — VCRUNTIME140.dll /

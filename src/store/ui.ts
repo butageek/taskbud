@@ -12,7 +12,7 @@ export interface UiPrefs {
   showSubtasksOnBoard: boolean;
 }
 
-const PREF_KEY = "quicktree.ui";
+const PREF_KEY = "taskbud.ui";
 
 const DEFAULT_PREFS: UiPrefs = {
   view: "list",

@@ -37,7 +37,7 @@ export function HelpDialog() {
       <DialogContent className="max-w-md">
         <DialogHeader
           title="Keyboard shortcuts"
-          description="QuickTree is built to be driven from the keyboard."
+          description="Taskbud is built to be driven from the keyboard."
         />
         <DialogBody className="max-h-[64vh] overflow-y-auto pb-2">
           {groups.map((g) => (

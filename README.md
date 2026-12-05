@@ -1,4 +1,4 @@
-# QuickTree
+# Taskbud
 
 Fast, keyboard-first hierarchical todo app for Windows (Tauri 2 + React + Rust).
 Capture a thought in a hotkey, let AI split it into subtasks, and work with it in
@@ -36,7 +36,7 @@ Capture a thought in a hotkey, let AI split it into subtasks, and work with it i
 ### Layout
 
 ```
-core/                 quicktree-core — platform-independent domain crate (no Tauri deps, testable anywhere)
+core/                 taskbud-core — platform-independent domain crate (no Tauri deps, testable anywhere)
   src/ordering.rs     fractional ordering keys (LexoRank-style) + rebalancing
   src/db.rs           SQLite schema, FTS5 triggers, CRUD, move/cycle checks, auto-rebalance
   src/llm.rs          OpenAI-compatible + Anthropic clients, tolerant JSON parsing
@@ -69,30 +69,30 @@ is canonical and really between the neighbours, otherwise it recomputes. Lists w
 In PowerShell 7:
 
 ```powershell
-irm https://raw.githubusercontent.com/butageek/quicktree/main/tools/install.ps1 | iex
+irm https://raw.githubusercontent.com/butageek/taskbud/main/tools/install.ps1 | iex
 ```
 
-Downloads the latest release, verifies its SHA-256 against `SHA256SUMS.txt`, installs to `%LOCALAPPDATA%\QuickTree`, adds a Start Menu shortcut and starts QuickTree — it appears in the tray and the window opens. Nothing is written outside your profile.
+Downloads the latest release, verifies its SHA-256 against `SHA256SUMS.txt`, installs to `%LOCALAPPDATA%\Taskbud`, adds a Start Menu shortcut and starts Taskbud — it appears in the tray and the window opens. Nothing is written outside your profile.
 
-**Upgrade: the same command.** It replaces the exe in place, closing the running QuickTree first (gracefully, so the tray icon goes with it). Your tasks and settings are untouched.
+**Upgrade: the same command.** It replaces the exe in place, closing the running Taskbud first (gracefully, so the tray icon goes with it). Your tasks and settings are untouched.
 
 **Uninstall:**
 
 ```powershell
-irm https://raw.githubusercontent.com/butageek/quicktree/main/tools/uninstall.ps1 | iex
+irm https://raw.githubusercontent.com/butageek/taskbud/main/tools/uninstall.ps1 | iex
 ```
 
-Keeps your tasks (the database and settings in `%APPDATA%\dev.quicktree.app`) so an uninstall-then-install — or a downgrade — finds everything where it was; run the script as a file with `-PurgeData` to delete them too. An API key saved from Settings lives in Windows Credential Manager and is removed by the uninstaller.
+Keeps your tasks (the database and settings in `%APPDATA%\dev.taskbud.app`) so an uninstall-then-install — or a downgrade — finds everything where it was; run the script as a file with `-PurgeData` to delete them too. An API key saved from Settings lives in Windows Credential Manager and is removed by the uninstaller.
 
-Installed with `-InstallDir`? Pass the same `-InstallDir` to the uninstaller; it only acts on a folder that holds `quicktree.exe`.
+Installed with `-InstallDir`? Pass the same `-InstallDir` to the uninstaller; it only acts on a folder that holds `taskbud.exe`.
 
 Windows PowerShell 5.1 cannot `iex` a script with a parameter block. There, save the script and run it as a file (the same form works for `uninstall.ps1`):
 
 ```powershell
-powershell -c "irm https://raw.githubusercontent.com/butageek/quicktree/main/tools/install.ps1 -OutFile $env:TEMP\quicktree-install.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\quicktree-install.ps1"
+powershell -c "irm https://raw.githubusercontent.com/butageek/taskbud/main/tools/install.ps1 -OutFile $env:TEMP\taskbud-install.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\taskbud-install.ps1"
 ```
 
-Options — `-Version X.Y.Z`, `-DownloadUrl <https url>`, `-InstallDir <dir>`, `-AddToPath`, `-Force`, `-NoLaunch`, `-SkipChecksum` — are documented at the top of [`tools/install.ps1`](tools/install.ps1). Manual alternative: grab `quicktree-<version>-win64.zip` from the releases page and run the exe.
+Options — `-Version X.Y.Z`, `-DownloadUrl <https url>`, `-InstallDir <dir>`, `-AddToPath`, `-Force`, `-NoLaunch`, `-SkipChecksum` — are documented at the top of [`tools/install.ps1`](tools/install.ps1). Manual alternative: grab `taskbud-<version>-win64.zip` from the releases page and run the exe.
 
 ## From source
 
@@ -103,23 +103,23 @@ npm install
 npm run tauri dev      # Vite + cargo, hot reload
 ```
 
-Scripts: `npm run build` (typecheck + bundle), `npm test` (TS unit tests), `npm run lint`, `cargo test -p quicktree-core` (Rust unit tests), `npm run icon` (regenerate app icons).
+Scripts: `npm run build` (typecheck + bundle), `npm test` (TS unit tests), `npm run lint`, `cargo test -p taskbud-core` (Rust unit tests), `npm run icon` (regenerate app icons).
 
 ### Releases
 
-Push an annotated `vX.Y.Z` tag whose version matches `Cargo.toml` and `package.json` (`tauri.conf.json` points at `package.json`). [`release.yml`](.github/workflows/release.yml) builds on `windows-latest` **MSVC** with `npx tauri build --no-bundle` and a static CRT, refuses an exe that does not embed the UI or that imports a non-system DLL ([`tools/check_dll_imports.py`](tools/check_dll_imports.py)), and publishes `quicktree-<version>-win64.zip` + `SHA256SUMS.txt` — the two files the one-liner above fetches. CI ([`ci.yml`](.github/workflows/ci.yml)) lints and tests `quicktree-core` and the UI on Ubuntu, and lints the Tauri crate and parses the PowerShell scripts on Windows.
+Push an annotated `vX.Y.Z` tag whose version matches `Cargo.toml` and `package.json` (`tauri.conf.json` points at `package.json`). [`release.yml`](.github/workflows/release.yml) builds on `windows-latest` **MSVC** with `npx tauri build --no-bundle` and a static CRT, refuses an exe that does not embed the UI or that imports a non-system DLL ([`tools/check_dll_imports.py`](tools/check_dll_imports.py)), and publishes `taskbud-<version>-win64.zip` + `SHA256SUMS.txt` — the two files the one-liner above fetches. CI ([`ci.yml`](.github/workflows/ci.yml)) lints and tests `taskbud-core` and the UI on Ubuntu, and lints the Tauri crate and parses the PowerShell scripts on Windows.
 
 ### AI setup
 
 Open **Settings → AI assistant**, pick a preset (OpenAI, Anthropic, Ollama, LM Studio), set the
 model and (for hosted providers) paste an API key → **Test** → **Save**.
 For local models no key is required; `ollama serve` or LM Studio's local server must be running.
-`QUICKTREE_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` work as environment-variable fallbacks.
+`TASKBUD_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` work as environment-variable fallbacks.
 
 ### Data
 
-`%APPDATA%\dev.quicktree.app\quicktree.db` (SQLite, WAL) and `settings.json`. API keys in
-Windows Credential Manager under the service `QuickTree` (`quicktree.exe --forget-keys` removes them).
+`%APPDATA%\dev.taskbud.app\taskbud.db` (SQLite, WAL) and `settings.json`. API keys in
+Windows Credential Manager under the service `Taskbud` (`taskbud.exe --forget-keys` removes them).
 
 ## Keyboard shortcuts
 

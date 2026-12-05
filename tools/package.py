@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Package a built quicktree.exe into the release zip the installer fetches:
+"""Package a built taskbud.exe into the release zip the installer fetches:
 
-    quicktree-<version>-win64.zip
-      quicktree.exe
+    taskbud-<version>-win64.zip
+      taskbud.exe
       LICENSE
       README.md
 
 Usage, from the repo root:
-    python tools/package.py <path/to/quicktree.exe> <version> <out-dir>
+    python tools/package.py <path/to/taskbud.exe> <version> <out-dir>
 
 Written with Python's zipfile, as pound's scripts/package.sh does: a Windows
 runner has no `zip`, and the `tar` that `shell: bash` finds there is GNU tar,
@@ -30,7 +30,7 @@ def main(argv: list) -> int:
         print(f"FAIL: version must be X.Y.Z, got {version!r}")
         return 1
     members = [
-        ("quicktree.exe", exe),
+        ("taskbud.exe", exe),
         ("LICENSE", pathlib.Path("LICENSE")),
         ("README.md", pathlib.Path("README.md")),
     ]
@@ -40,7 +40,7 @@ def main(argv: list) -> int:
             return 1
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"quicktree-{version}-win64.zip"
+    out = out_dir / f"taskbud-{version}-win64.zip"
     out.unlink(missing_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
         for name, path in members:
