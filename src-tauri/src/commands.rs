@@ -1,0 +1,195 @@
+//! Typed IPC commands. Every command is `async` so Tauri runs it off the main
+//! thread; the blocking LLM HTTP calls additionally go through `spawn_blocking`.
+
+use std::str::FromStr;
+
+use serde::Serialize;
+use tauri::{AppHandle, State};
+
+use quicktree_core::{
+    llm::{LlmClient, LlmConfig},
+    models::*,
+    secret,
+    settings::Settings,
+    CoreError,
+};
+
+use crate::AppState;
+
+/// Run a blocking call on the thread pool and flatten the join result.
+async fn blocking<T: Send + 'static>(
+    f: Box<dyn FnOnce() -> Result<T, CoreError> + Send + 'static>,
+) -> Result<T, CoreError> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| CoreError::Llm(format!("background task failed: {e}")))?
+}
+
+// ------------------------------------------------------------------- tasks
+
+#[tauri::command]
+pub async fn list_tasks(
+    state: State<'_, AppState>,
+    include_archived: Option<bool>,
+) -> Result<Vec<Task>, CoreError> {
+    state.db.list_tasks(include_archived.unwrap_or(false))
+}
+
+#[tauri::command]
+pub async fn create_task(
+    state: State<'_, AppState>,
+    input: CreateTaskInput,
+) -> Result<TaskResult, CoreError> {
+    state.db.create_task(input)
+}
+
+#[tauri::command]
+pub async fn update_task(
+    state: State<'_, AppState>,
+    id: String,
+    patch: UpdateTaskInput,
+) -> Result<Task, CoreError> {
+    state.db.update_task(&id, patch)
+}
+
+/// Returns every id that was removed (the task plus its descendants).
+#[tauri::command]
+pub async fn delete_task(state: State<'_, AppState>, id: String) -> Result<Vec<String>, CoreError> {
+    state.db.delete_task(&id)
+}
+
+#[tauri::command]
+pub async fn move_task(
+    state: State<'_, AppState>,
+    input: MoveTaskInput,
+) -> Result<TaskResult, CoreError> {
+    state.db.move_task(input)
+}
+
+#[tauri::command]
+pub async fn search_tasks(
+    state: State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<Task>, CoreError> {
+    state.db.search(&query, limit.unwrap_or(50))
+}
+
+// ---------------------------------------------------------------- settings
+
+#[tauri::command]
+pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings, CoreError> {
+    Ok(state.settings())
+}
+
+#[tauri::command]
+pub async fn save_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    settings: Settings,
+) -> Result<Settings, CoreError> {
+    let mut settings = settings;
+    settings.llm.normalize();
+    if !matches!(settings.theme.as_str(), "system" | "light" | "dark") {
+        settings.theme = "system".into();
+    }
+    if tauri_plugin_global_shortcut::Shortcut::from_str(&settings.hotkey).is_err() {
+        return Err(CoreError::Validation(format!(
+            "invalid shortcut {:?} — use Tauri accelerator syntax, e.g. Alt+Q, Ctrl+Shift+Space",
+            settings.hotkey
+        )));
+    }
+    let previous = state.settings();
+    settings.save(&state.settings_path)?;
+    if let Ok(mut guard) = state.settings.lock() {
+        *guard = settings.clone();
+    }
+    if previous.hotkey != settings.hotkey {
+        if let Err(e) = crate::reregister_hotkey(&app, &settings.hotkey) {
+            log::warn!("{e}");
+        }
+    }
+    Ok(settings)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiKeyStatus {
+    pub configured: bool,
+    /// `keychain` | `env` | `none`
+    pub source: &'static str,
+    pub is_local: bool,
+}
+
+#[tauri::command]
+pub async fn api_key_status(state: State<'_, AppState>) -> Result<ApiKeyStatus, CoreError> {
+    let provider = state.settings().llm.provider.clone();
+    let is_local = state.settings().llm.is_local();
+    let source = secret::api_key_source(&provider)?;
+    Ok(ApiKeyStatus {
+        configured: source != "none",
+        source,
+        is_local,
+    })
+}
+
+#[tauri::command]
+pub async fn set_api_key(state: State<'_, AppState>, key: String) -> Result<(), CoreError> {
+    let provider = state.settings().llm.provider.clone();
+    secret::set_api_key(&provider, &key)
+}
+
+#[tauri::command]
+pub async fn clear_api_key(state: State<'_, AppState>) -> Result<(), CoreError> {
+    let provider = state.settings().llm.provider.clone();
+    secret::delete_api_key(&provider)
+}
+
+#[tauri::command]
+pub async fn llm_presets() -> Result<Vec<LlmConfig>, CoreError> {
+    Ok(LlmConfig::presets())
+}
+
+// --------------------------------------------------------------------- ai
+
+/// Connectivity check. Pass unsaved `config`/`api_key` to test from the settings
+/// dialog before saving.
+#[tauri::command]
+pub async fn test_llm(
+    state: State<'_, AppState>,
+    config: Option<LlmConfig>,
+    api_key: Option<String>,
+) -> Result<String, CoreError> {
+    let saved = state.settings();
+    let cfg = config.unwrap_or(saved.llm);
+    let key = match api_key.filter(|k| !k.trim().is_empty()) {
+        Some(k) => k,
+        None => secret::get_api_key(&cfg.provider)?.unwrap_or_default(),
+    };
+    if cfg.model.trim().is_empty() {
+        return Err(CoreError::Validation("model is required".into()));
+    }
+    let client = LlmClient::new(cfg, key);
+    blocking(Box::new(move || client.ping())).await
+}
+
+#[tauri::command]
+pub async fn ai_breakdown(
+    state: State<'_, AppState>,
+    text: String,
+    context: Option<String>,
+) -> Result<AiBreakdown, CoreError> {
+    if text.trim().is_empty() {
+        return Err(CoreError::Validation("nothing to break down".into()));
+    }
+    let client = state.llm_client()?;
+    if client.config().model.trim().is_empty() {
+        return Err(CoreError::Validation(
+            "no AI model configured — open Settings to choose a provider".into(),
+        ));
+    }
+    blocking(Box::new(move || {
+        client.breakdown(&text, context.as_deref())
+    }))
+    .await
+}

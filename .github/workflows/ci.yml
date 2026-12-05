@@ -1,0 +1,132 @@
+# Continuous integration. Runs on pull requests, manual dispatch, and every
+# push to main. Releases are cut by release.yml (tag `v*`).
+#
+#   rust          Ubuntu: fmt, clippy + unit tests for quicktree-core (the
+#                 platform-independent crate), the release gate's own tests,
+#                 and the UI (type-check, unit tests, bundle, lint).
+#   app-windows   windows-latest (MSVC): the Tauri crate linted (debug and
+#                 release profile), the PowerShell scripts parsed, versions
+#                 consistent. The Tauri crate needs webkit2gtk on Linux, so it
+#                 is only compiled here.
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format check
+        run: cargo fmt --all --check
+
+      - name: Clippy (core)
+        run: cargo clippy -p quicktree-core --all-targets -- -D warnings
+
+      - name: "Unit tests (core: ordering, db/FTS5, LLM parsing, settings)"
+        run: cargo test -p quicktree-core
+
+      # The release gate (tools/check_dll_imports.py) has no exe to run on
+      # until release.yml; its parser and allowlist are tested on synthetic PEs.
+      - name: Release gate tests (tools/check_dll_imports.py)
+        run: python3 -m unittest discover -s tools/tests
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Build UI (type-checks, unit-tests and bundles; lint)
+        run: |
+          npm ci
+          npm test
+          npx biome check src
+          npm run build
+
+  app-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Versions agree (Cargo.toml, package.json; tauri.conf.json follows package.json)
+        shell: bash
+        run: |
+          CARGO_VER="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          NPM_VER="$(node -p "require('./package.json').version")"
+          TAURI_VER="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          if [ "$CARGO_VER" != "$NPM_VER" ]; then
+            echo "Version mismatch: Cargo.toml=$CARGO_VER package.json=$NPM_VER" >&2
+            exit 1
+          fi
+          if [ "$TAURI_VER" != "../package.json" ]; then
+            echo "tauri.conf.json version should be \"../package.json\" (got $TAURI_VER)" >&2
+            exit 1
+          fi
+          echo "Version $CARGO_VER everywhere"
+
+      # The Tauri crate embeds dist/ at compile time (generate_context!), so the
+      # UI must exist before clippy runs.
+      - name: Build UI
+        run: |
+          npm ci
+          npm run build
+
+      - name: Clippy (superset of cargo check) for the app crate
+        run: cargo clippy -p quicktree --all-targets -- -D warnings
+
+      # LTO/codegen settings of the release profile can surface warnings the
+      # debug profile does not; this is the profile release.yml ships.
+      - name: Clippy, release profile
+        run: cargo clippy --release -p quicktree --all-targets -- -D warnings
+
+      # The installer and uninstaller are `irm | iex`'d by users; nothing else
+      # compiles them, so parse them here.
+      - name: Parse the PowerShell scripts (tools/install.ps1, tools/uninstall.ps1)
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($script in 'tools/install.ps1', 'tools/uninstall.ps1') {
+            $tokens = $null; $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              $failed = $true
+              $errors | ForEach-Object { Write-Host ("{0}:{1}: {2}" -f $script, $_.Extent.StartLineNumber, $_.Message) }
+            }
+            else {
+              Write-Host "$script parses ($($tokens.Count) tokens)"
+            }
+          }
+          if ($failed) { exit 1 }

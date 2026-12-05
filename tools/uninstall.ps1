@@ -1,0 +1,210 @@
+# QuickTree uninstaller - removes what tools/install.ps1 created: the exe (and
+# the LICENSE, README.md next to it), the Start Menu shortcut, the user PATH
+# entry, and the install dir once it is empty. No admin needed.
+#
+# In PowerShell 7:
+#   irm https://raw.githubusercontent.com/butageek/quicktree/main/tools/uninstall.ps1 | iex
+# Windows PowerShell 5.1 cannot iex a script with a param block - there,
+# download it and run it as a file:
+#   powershell -c "irm https://raw.githubusercontent.com/butageek/quicktree/main/tools/uninstall.ps1 -OutFile $env:TEMP\quicktree-uninstall.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\quicktree-uninstall.ps1"
+#
+#   powershell -ExecutionPolicy Bypass -File tools\uninstall.ps1 -InstallDir D:\Apps\QuickTree -PurgeData
+#
+# Only acts on a folder that holds quicktree.exe: an explicit -InstallDir that
+# does not (a checkout, a shared tools folder) is reported and left alone, and
+# so is "not installed" in the default folder - installed elsewhere? Pass
+# -InstallDir.
+#
+# Your tasks stay: the database and settings live in %APPDATA%\dev.quicktree.app
+# and are kept by default, so an uninstall-then-install (or a downgrade) finds
+# everything where it was. -PurgeData deletes that folder too. An AI API key
+# saved from Settings lives in Windows Credential Manager; the uninstaller asks
+# the exe to forget it (`quicktree.exe --forget-keys`) before removing the exe.
+#Requires -Version 5.1
+[CmdletBinding()]
+param(
+    # Where QuickTree was installed. Default: %LOCALAPPDATA%\QuickTree
+    [string]$InstallDir = '',
+
+    # Also delete the app's data folders under %APPDATA%.
+    [switch]$PurgeData,
+
+    # Terminate a running QuickTree at once instead of asking it to quit first.
+    [switch]$Force
+)
+
+$ErrorActionPreference = 'Stop'
+
+# Long-form paths: profiles with dots in the name can get an 8.3 short-form
+# LOCALAPPDATA, which trips Remove-Item in Windows PowerShell 5.1.
+$DefaultInstallDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'QuickTree'
+$InstallDirSupplied = $InstallDir -ne ''
+if (-not $InstallDirSupplied) {
+    $InstallDir = $DefaultInstallDir
+}
+
+function Write-Step([string]$msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
+function Write-Note([string]$msg) { Write-Host "    $msg" -ForegroundColor DarkGray }
+
+function Get-QuickTreeProcesses {
+    try {
+        return @(Get-Process -Name 'quicktree' -ErrorAction SilentlyContinue)
+    }
+    catch { return @() }
+}
+
+# Graceful first (`quicktree.exe --quit` = the tray's Quit, clean tray-icon
+# removal), force after a grace period. Same code as the installer's.
+function Stop-QuickTree {
+    param([string]$ExePath)
+    $procs = @(Get-QuickTreeProcesses)
+    if ($procs.Count -eq 0) { return }
+
+    Write-Note "closing the running QuickTree ($($procs.Count) process(es))"
+    if (-not $Force -and (Test-Path -LiteralPath $ExePath)) {
+        try { Start-Process -FilePath $ExePath -ArgumentList '--quit' | Out-Null } catch { }
+        $deadline = (Get-Date).AddSeconds(5)
+        while ((Get-Date) -lt $deadline -and @(Get-QuickTreeProcesses).Count -gt 0) {
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    $left = @(Get-QuickTreeProcesses)
+    if ($left.Count -gt 0) {
+        Write-Note 'still running: terminating'
+        try { $left | Stop-Process -Force -ErrorAction SilentlyContinue } catch { }
+    }
+    Start-Sleep -Milliseconds 300 # let the OS release the file handle
+}
+
+# The user PATH, read raw and written back with its registry kind intact (the
+# [Environment]::Get/SetEnvironmentVariable pair would freeze %VAR% entries).
+# Follows pound's tools/install.ps1 (MIT, same author).
+function Get-UserPath {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+    if (-not $key -or $key.GetValueNames() -notcontains 'Path') {
+        if ($key) { $key.Close() }
+        return [pscustomobject]@{ Value = ''; Kind = 'ExpandString' }
+    }
+    try {
+        $raw = $key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if ($raw -is [array]) { $raw = $raw -join ';' } # a REG_MULTI_SZ PATH
+        $kind = 'String'
+        if ($key.GetValueKind('Path') -eq [Microsoft.Win32.RegistryValueKind]::ExpandString) { $kind = 'ExpandString' }
+        return [pscustomobject]@{ Value = [string]$raw; Kind = $kind }
+    }
+    finally { $key.Close() }
+}
+
+function Set-UserPath([string]$value, [string]$kind) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    if (-not $key) { throw 'cannot open HKCU\Environment for writing' }
+    try {
+        $vk = [Microsoft.Win32.RegistryValueKind]::String
+        if ($kind -eq 'ExpandString') { $vk = [Microsoft.Win32.RegistryValueKind]::ExpandString }
+        $key.SetValue('Path', $value, $vk)
+    }
+    finally { $key.Close() }
+    # Tell Explorer (and so every new terminal) the environment changed, the
+    # way SetEnvironmentVariable would have. Cosmetic on top of the registry
+    # write: a failure (Add-Type without a compiler, on Server Core) is a
+    # warning, not an abort.
+    try {
+        if (-not ('QuickTree.NativeMethods' -as [type])) {
+            Add-Type -Namespace QuickTree -Name NativeMethods -MemberDefinition @'
+[DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
+'@
+        }
+        $result = [UIntPtr]::Zero
+        [void][QuickTree.NativeMethods]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+    }
+    catch {
+        Write-Warning "could not broadcast the PATH change; new terminals see it after the next sign-in ($_)."
+    }
+}
+
+function Remove-StartMenuShortcut {
+    Write-Step 'Removing the Start Menu shortcut'
+    $shortcutPath = Join-Path ([Environment]::GetFolderPath('Programs')) 'QuickTree.lnk'
+    if (Test-Path -LiteralPath $shortcutPath) {
+        try { Remove-Item -LiteralPath $shortcutPath -Force } catch { Write-Warning "could not remove the Start Menu shortcut: $_" }
+    }
+}
+
+function Remove-PathEntry([string]$dir) {
+    $trimmedDir = $dir.TrimEnd('\')
+    $userPath = Get-UserPath
+    $entries = @($userPath.Value -split ';')
+    $isEntry = { param($e) [string]::Equals($e.TrimEnd('\'), $trimmedDir, [StringComparison]::OrdinalIgnoreCase) }
+    if (@($entries | Where-Object { $_ -ne '' -and (& $isEntry $_) }).Count -gt 0) {
+        Write-Step 'Removing the PATH entry'
+        $kept = @($entries | Where-Object { $_ -ne '' -and -not (& $isEntry $_) })
+        Set-UserPath ($kept -join ';') $userPath.Kind
+    }
+}
+
+# The folder itself only once nothing else is in it: a custom -InstallDir may
+# be shared, and a non-recursive Remove-Item on a full folder would prompt.
+function Remove-IfEmpty([string]$dir) {
+    if (-not (Test-Path -LiteralPath $dir)) { return }
+    if (@(Get-ChildItem -LiteralPath $dir -Force).Count -eq 0) {
+        try { Remove-Item -LiteralPath $dir -Force } catch { Write-Warning "could not remove ${dir}: $_" }
+    }
+    else {
+        Write-Note "left $dir in place (not empty)"
+    }
+}
+
+function Remove-InstallFiles([string]$dir) {
+    Write-Step "Removing $dir"
+    foreach ($name in @('quicktree.exe', 'LICENSE', 'README.md', 'quicktree.exe.new')) {
+        $path = Join-Path $dir $name
+        if (Test-Path -LiteralPath $path) {
+            try { Remove-Item -LiteralPath $path -Force } catch { Write-Warning "could not remove ${path}: $_" }
+        }
+    }
+    Remove-IfEmpty $dir
+}
+
+# The API key QuickTree saved from its Settings page lives in Windows
+# Credential Manager, which only the app knows how to name - so ask it to
+# forget before the exe goes. Best effort: nothing saved, or an exe that
+# cannot start, is fine.
+function Remove-SavedApiKey([string]$ExePath) {
+    if (-not (Test-Path -LiteralPath $ExePath)) { return }
+    Write-Step 'Removing the saved AI API key (Windows Credential Manager)'
+    try {
+        # GUI-subsystem exe: the --forget-keys path clears the entries and exits
+        # without ever building a window; -Wait so the exe is gone before removal.
+        Start-Process -FilePath $ExePath -ArgumentList '--forget-keys' -Wait | Out-Null
+    }
+    catch { Write-Warning "could not ask QuickTree to forget its API key ($_); remove it from Credential Manager if you want it gone." }
+}
+
+# --------------------------------------------------------------- main ------
+$targetExe = Join-Path $InstallDir 'quicktree.exe'
+if (-not (Test-Path -LiteralPath $targetExe)) {
+    $hint = if ($InstallDirSupplied) { ' Pass the folder QuickTree was installed to.' } else { ' Installed elsewhere? Pass -InstallDir <folder>.' }
+    Write-Host "No QuickTree in $InstallDir - nothing to uninstall.$hint" -ForegroundColor Yellow
+}
+else {
+    Stop-QuickTree -ExePath $targetExe
+    Remove-SavedApiKey -ExePath $targetExe
+    Remove-StartMenuShortcut
+    Remove-PathEntry $InstallDir
+    Remove-InstallFiles $InstallDir
+    Write-Host 'QuickTree uninstalled.' -ForegroundColor Green
+}
+
+if ($PurgeData) {
+    # dev.quicktree.app: the Tauri identifier - holds quicktree.db (every task)
+    # and settings.json (provider, theme, hotkey). Deleted only on request.
+    $dataDir = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'dev.quicktree.app'
+    if (Test-Path -LiteralPath $dataDir) {
+        Write-Step "Removing $dataDir"
+        try { Remove-Item -LiteralPath $dataDir -Recurse -Force } catch { Write-Warning "could not remove ${dataDir}: $_" }
+    }
+}
+else {
+    Write-Host 'Your tasks and settings were kept (pass -PurgeData to delete them too).' -ForegroundColor DarkGray
+}

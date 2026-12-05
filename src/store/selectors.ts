@@ -1,0 +1,152 @@
+import { useMemo } from "react";
+import { fromISO, isOverdue, today as todayFn } from "../lib/dates.ts";
+import type { FilterId, Task, TreeRow } from "../lib/types.ts";
+import { keyOf, useTasks } from "./tasks.ts";
+import { useUi } from "./ui.ts";
+
+export function matchesFilter(
+  task: Task,
+  filter: FilterId,
+  showCompleted: boolean,
+  today = todayFn(),
+): boolean {
+  if (filter === "completed") return task.status === "done";
+  if (!showCompleted && task.status === "done") return false;
+  switch (filter) {
+    case "all":
+      return true;
+    case "today": {
+      if (task.status === "done") return false;
+      const d = fromISO(task.dueDate);
+      return Boolean(d && d.getTime() <= today.getTime());
+    }
+    case "upcoming": {
+      if (task.status === "done") return false;
+      const d = fromISO(task.dueDate);
+      if (!d || d.getTime() <= today.getTime()) return false;
+      return d.getTime() - today.getTime() < 7 * 24 * 3600 * 1000;
+    }
+    case "inProgress":
+      return task.status === "inProgress";
+    case "noDate":
+      return task.dueDate === null && task.status !== "done";
+    default:
+      return true;
+  }
+}
+
+export function isOverdueTask(t: Task): boolean {
+  return isOverdue(t.dueDate, t.status);
+}
+
+export function useTask(id: string | null | undefined): Task | undefined {
+  return useTasks((s) => (id ? s.byId[id] : undefined));
+}
+
+export function useChildren(parentId: string | null | undefined): Task[] {
+  const ids = useTasks((s) => s.children[keyOf(parentId)]);
+  const byId = useTasks((s) => s.byId);
+  return useMemo(() => (ids ?? []).map((id) => byId[id]).filter((t): t is Task => Boolean(t)), [ids, byId]);
+}
+
+export function useDescendants(id: string | null | undefined): Task[] {
+  const children = useTasks((s) => s.children);
+  const byId = useTasks((s) => s.byId);
+  return useMemo(() => {
+    if (!id) return [];
+    const out: Task[] = [];
+    const stack = [...(children[id] ?? [])];
+    while (stack.length) {
+      const cur = stack.pop() as string;
+      const t = byId[cur];
+      if (t) out.push(t);
+      stack.push(...(children[cur] ?? []));
+    }
+    return out;
+  }, [id, children, byId]);
+}
+
+/** Progress over direct children: { done, total } */
+export function useChildProgress(id: string | null | undefined): { done: number; total: number } {
+  const kids = useChildren(id);
+  const done = kids.filter((k) => k.status === "done").length;
+  return { done, total: kids.length };
+}
+
+/** Flattened visible rows for the list/timeline views (respects filter + collapsed). */
+export function useVisibleRows(): TreeRow[] {
+  const byId = useTasks((s) => s.byId);
+  const children = useTasks((s) => s.children);
+  const filter = useUi((s) => s.filter);
+  const showCompleted = useUi((s) => s.showCompleted);
+  const collapsed = useUi((s) => s.collapsed);
+  return useMemo(
+    () => buildRows(byId, children, filter, showCompleted, collapsed),
+    [byId, children, filter, showCompleted, collapsed],
+  );
+}
+
+export function buildRows(
+  byId: Record<string, Task>,
+  children: Record<string, string[]>,
+  filter: FilterId,
+  showCompleted: boolean,
+  collapsed: Record<string, boolean>,
+): TreeRow[] {
+  const today = todayFn();
+  const matchCache = new Map<string, boolean>();
+  const anyMatch = (id: string): boolean => {
+    const cached = matchCache.get(id);
+    if (cached !== undefined) return cached;
+    const t = byId[id];
+    if (!t) return false;
+    let m = matchesFilter(t, filter, showCompleted, today);
+    if (!m) {
+      for (const c of children[id] ?? []) {
+        if (anyMatch(c)) {
+          m = true;
+          break;
+        }
+      }
+    }
+    matchCache.set(id, m);
+    return m;
+  };
+  const rows: TreeRow[] = [];
+  const walk = (parentId: string | null, depth: number) => {
+    for (const id of children[keyOf(parentId)] ?? []) {
+      const t = byId[id];
+      if (!t || !anyMatch(id)) continue;
+      const self = matchesFilter(t, filter, showCompleted, today);
+      const kids = children[id] ?? [];
+      const visibleKids = kids.some(anyMatch);
+      const expanded = visibleKids && (!collapsed[id] || !self);
+      rows.push({ task: t, depth, hasChildren: visibleKids, expanded, matchesFilter: self });
+      if (expanded) walk(id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return rows;
+}
+
+/** Root-level tasks (for the board when subtasks are hidden). */
+export function useBoardTasks(): Task[] {
+  const showSubtasks = useUi((s) => s.showSubtasksOnBoard);
+  const byId = useTasks((s) => s.byId);
+  const children = useTasks((s) => s.children);
+  const showCompleted = useUi((s) => s.showCompleted);
+  return useMemo(() => {
+    const all = showSubtasks
+      ? Object.values(byId)
+      : (children[keyOf(null)] ?? []).map((id) => byId[id]).filter((t): t is Task => Boolean(t));
+    const sorted = [...all].sort((a, b) => {
+      if (a.parentId !== b.parentId) {
+        const ka = `${a.parentId ?? ""}\u0000${a.orderKey}`;
+        const kb = `${b.parentId ?? ""}\u0000${b.orderKey}`;
+        return ka < kb ? -1 : ka > kb ? 1 : 0;
+      }
+      return a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : 0;
+    });
+    return sorted.filter((t) => showCompleted || t.status !== "done");
+  }, [showSubtasks, byId, children, showCompleted]);
+}

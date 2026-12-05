@@ -1,0 +1,9 @@
+node_modules/
+dist/
+app-icon.png
+src-tauri/target/
+target/
+src-tauri/gen/schemas/
+*.log
+.DS_Store
+__pycache__/

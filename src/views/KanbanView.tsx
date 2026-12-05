@@ -1,0 +1,286 @@
+import type { DragEndEvent, DragOverEvent, DragStartEvent } from "@dnd-kit/core";
+import { closestCorners, DndContext, DragOverlay, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { Plus } from "lucide-react";
+import { useRef, useState } from "react";
+import { DateChip } from "../components/DateChip";
+import { PriorityFlag, StatusIcon } from "../components/StatusIcon";
+import { STATUS_LABEL, STATUSES, type Status, type Task } from "../lib/types";
+import { cn } from "../lib/utils";
+import { useBoardTasks, useChildProgress, useTask } from "../store/selectors";
+import { useTasks } from "../store/tasks";
+import { useUi } from "../store/ui";
+
+const COLUMN_W = 280;
+
+export function KanbanView() {
+  const tasks = useBoardTasks();
+  const update = useTasks((s) => s.update);
+  const move = useTasks((s) => s.move);
+  const byId = useTasks((s) => s.byId);
+  const select = useUi((s) => s.select);
+  const setPrefs = useUi((s) => s.setPrefs);
+  const selectedId = useUi((s) => s.selectedId);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const lastColumn = useRef<Status | null>(null);
+
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+
+  const columnOf = (id: string | null): Status | null => (id ? (byId[id]?.status ?? null) : null);
+  const isColumn = (id: string) => (STATUSES as readonly string[]).includes(id);
+
+  const onDragStart = (e: DragStartEvent) => {
+    setActiveId(String(e.active.id));
+    lastColumn.current = columnOf(String(e.active.id));
+  };
+
+  const onDragOver = (e: DragOverEvent) => {
+    if (!activeId || !e.over) return;
+    const overId = String(e.over.id);
+    const targetStatus: Status | null = isColumn(overId) ? (overId as Status) : columnOf(overId);
+    if (!targetStatus) return;
+    if (lastColumn.current === targetStatus) return;
+    const task = byId[activeId];
+    if (!task || task.status === targetStatus) return;
+    lastColumn.current = targetStatus;
+    void update(activeId, { status: targetStatus });
+  };
+
+  const onDragEnd = (e: DragEndEvent) => {
+    const src = activeId;
+    setActiveId(null);
+    if (!src || !e.over) return;
+    const task = byId[src];
+    if (!task) return;
+    const overId = String(e.over.id);
+    if (isColumn(overId)) {
+      // dropped on empty column space: status already applied on dragOver
+      if (task.status !== overId) void update(src, { status: overId as Status });
+      return;
+    }
+    const over = byId[overId];
+    if (!over) return;
+    if (over.parentId === task.parentId) {
+      // reorder among siblings to mirror the visual order
+      const sibs = tasks
+        .filter((t) => t.parentId === task.parentId && t.status === task.status)
+        .map((t) => t.id);
+      const oldIndex = sibs.indexOf(src);
+      const newIndex = sibs.indexOf(overId);
+      if (oldIndex >= 0 && newIndex >= 0 && oldIndex !== newIndex) {
+        const afterId = newIndex > oldIndex ? overId : (sibs[newIndex - 1] ?? null);
+        void move({ id: src, newParentId: task.parentId, afterId, beforeId: afterId ? null : overId });
+      }
+    }
+  };
+
+  const activeTask = activeId ? byId[activeId] : undefined;
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCorners}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDragEnd={onDragEnd}
+      onDragCancel={() => setActiveId(null)}
+    >
+      <div className="h-full overflow-x-auto overflow-y-hidden">
+        <div className="flex h-full min-w-max items-stretch gap-4 px-6 py-4">
+          {STATUSES.map((status) => (
+            <Column
+              key={status}
+              status={status}
+              tasks={tasks.filter((t) => t.status === status)}
+              activeId={activeId}
+              selectedId={selectedId}
+              onSelect={select}
+              onAdd={() => {
+                void useTasks
+                  .getState()
+                  .create({ title: "New task", status })
+                  .then((t) => select(t.id));
+              }}
+            />
+          ))}
+          <div className="flex w-56 shrink-0 flex-col items-start justify-start pt-1 text-[12px] text-ink-2">
+            <div className="rounded-lg border border-dashed border-line-strong p-3">
+              <div className="font-medium text-ink">Tips</div>
+              <ul className="mt-1 list-disc space-y-1 pl-4">
+                <li>Drag cards between columns to change status.</li>
+                <li>Click a card to open details and subtasks.</li>
+                <li>
+                  <button
+                    type="button"
+                    className="text-accent-ink hover:underline"
+                    onClick={() => setPrefs({ showSubtasksOnBoard: !useUi.getState().showSubtasksOnBoard })}
+                  >
+                    {useUi.getState().showSubtasksOnBoard ? "Hide" : "Show"} subtasks as cards
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+      <DragOverlay dropAnimation={{ duration: 160 }}>
+        {activeTask ? <Card task={activeTask} overlay selected={false} onClick={() => {}} /> : null}
+      </DragOverlay>
+    </DndContext>
+  );
+}
+
+function Column({
+  status,
+  tasks,
+  activeId,
+  selectedId,
+  onSelect,
+  onAdd,
+}: {
+  status: Status;
+  tasks: Task[];
+  activeId: string | null;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onAdd: () => void;
+}) {
+  const { setNodeRef } = useSortable({ id: status, data: { column: true } });
+  const empty = tasks.length === 0;
+  return (
+    <section ref={setNodeRef} className="flex shrink-0 flex-col rounded-xl" style={{ width: COLUMN_W }}>
+      <header className="flex h-9 items-center gap-2 px-1">
+        <StatusIcon status={status} size="sm" />
+        <span className="text-[13px] font-semibold text-ink">{STATUS_LABEL[status]}</span>
+        <span className="tnum text-[11px] text-muted">{tasks.length}</span>
+        <button
+          type="button"
+          onClick={onAdd}
+          className="focus-ring ml-auto flex size-6 items-center justify-center rounded text-muted hover:bg-hover hover:text-ink"
+          aria-label={`Add task in ${STATUS_LABEL[status]}`}
+          title="Add task"
+        >
+          <Plus className="size-4" />
+        </button>
+      </header>
+      <SortableContext items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+        <div
+          className={cn(
+            "flex min-h-[120px] flex-1 flex-col gap-2 overflow-y-auto rounded-xl p-2",
+            status === "done" ? "bg-sidebar" : "bg-muted-bg",
+          )}
+        >
+          {tasks.map((t) => (
+            <SortableCard
+              key={t.id}
+              task={t}
+              selected={t.id === selectedId}
+              dragging={t.id === activeId}
+              onClick={onSelect}
+            />
+          ))}
+          {empty ? (
+            <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-line-strong text-[12px] text-muted">
+              Drop tasks here
+            </div>
+          ) : null}
+        </div>
+      </SortableContext>
+    </section>
+  );
+}
+
+function SortableCard({
+  task,
+  selected,
+  dragging,
+  onClick,
+}: {
+  task: Task;
+  selected: boolean;
+  dragging: boolean;
+  onClick: (id: string) => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: task.id,
+    data: { taskId: task.id },
+  });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      {...attributes}
+      {...listeners}
+    >
+      <Card task={task} selected={selected} dragging={isDragging || dragging} onClick={onClick} />
+    </div>
+  );
+}
+
+function Card({
+  task,
+  selected,
+  dragging,
+  onClick,
+  overlay,
+}: {
+  task: Task;
+  selected: boolean;
+  dragging?: boolean;
+  onClick: (id: string) => void;
+  overlay?: boolean;
+}) {
+  const parent = useTask(task.parentId);
+  const progress = useChildProgress(task.id);
+  const done = task.status === "done";
+  return (
+    <button
+      type="button"
+      onClick={() => onClick(task.id)}
+      className={cn(
+        "focus-ring group flex w-full flex-col items-stretch gap-1.5 rounded-lg border bg-bg p-2.5 text-left shadow-sm transition-shadow hover:shadow-pop",
+        selected ? "border-accent ring-1 ring-accent/30" : "border-line",
+        dragging && "rotate-[1.5deg] opacity-80 shadow-pop",
+        overlay && "w-[248px] shadow-pop",
+      )}
+    >
+      <div className="flex items-start gap-2">
+        <StatusIcon status={task.status} size="sm" className="mt-0.5" />
+        <span
+          className={cn(
+            "clamp-2 line-clamp-2 flex-1 text-[13px] leading-snug text-ink",
+            done && "text-muted line-through",
+          )}
+        >
+          {task.title}
+        </span>
+      </div>
+      {parent ? (
+        <div className="truncate pl-5 text-[11px] text-muted" title={parent.title}>
+          ↳ {parent.title}
+        </div>
+      ) : null}
+      <div className="flex min-h-[20px] items-center gap-1.5 pl-5 text-[11px] text-ink-2">
+        {progress.total > 0 ? (
+          <span
+            className="inline-flex items-center gap-1"
+            title={`${progress.done} of ${progress.total} subtasks done`}
+          >
+            <span className="h-1.5 w-12 overflow-hidden rounded-full bg-active">
+              <span
+                className="block h-full rounded-full bg-accent"
+                style={{ width: `${(progress.done / progress.total) * 100}%` }}
+              />
+            </span>
+            <span className="tnum">
+              {progress.done}/{progress.total}
+            </span>
+          </span>
+        ) : null}
+        <DateChip date={task.dueDate} status={task.status} />
+        <PriorityFlag priority={task.priority} className="ml-auto" />
+      </div>
+    </button>
+  );
+}

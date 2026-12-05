@@ -1,0 +1,247 @@
+import { Check, KeyRound, Loader2, Plug } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
+import type { ApiKeyStatus, LlmConfig, Settings, Theme } from "../lib/types";
+import { cn } from "../lib/utils";
+import { useUi } from "../store/ui";
+import { toast } from "./Toaster";
+import { Button } from "./ui/button";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "./ui/dialog";
+import { Field } from "./ui/field";
+import { Input } from "./ui/input";
+import { Switch } from "./ui/switch";
+
+const THEMES: { id: Theme; label: string }[] = [
+  { id: "system", label: "System" },
+  { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
+];
+
+export function SettingsDialog() {
+  const open = useUi((s) => s.settingsOpen);
+  const setOpen = (v: boolean) => useUi.setState({ settingsOpen: v });
+
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [presets, setPresets] = useState<LlmConfig[]>([]);
+  const [keyStatus, setKeyStatus] = useState<ApiKeyStatus | null>(null);
+  const [apiKey, setApiKey] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setApiKey("");
+    setTestResult(null);
+    Promise.all([api.getSettings(), api.llmPresets(), api.apiKeyStatus()])
+      .then(([s, p, k]) => {
+        setSettings(s);
+        setPresets(p);
+        setKeyStatus(k);
+      })
+      .catch((e) => toast.error("Couldn't load settings", { description: String(e) }));
+  }, [open]);
+
+  const patch = (p: Partial<Settings>) => setSettings((s) => (s ? { ...s, ...p } : s));
+  const patchLlm = (p: Partial<LlmConfig>) => setSettings((s) => (s ? { ...s, llm: { ...s.llm, ...p } } : s));
+  const isLocal = settings?.llm.baseUrl ? /localhost|127\.0\.0\.1/.test(settings.llm.baseUrl) : false;
+
+  const test = async () => {
+    if (!settings) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const reply = await api.testLlm(settings.llm, apiKey.trim() || undefined);
+      setTestResult({ ok: true, msg: `Connected. Model replied: “${reply.slice(0, 60)}”` });
+    } catch (e) {
+      setTestResult({ ok: false, msg: String(e) });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const save = async () => {
+    if (!settings) return;
+    setSaving(true);
+    try {
+      if (apiKey.trim()) await api.setApiKey(apiKey.trim());
+      const saved = await api.saveSettings(settings);
+      setSettings(saved);
+      useUi.getState().setPrefs({ theme: saved.theme });
+      useUi.getState().setHotkey(saved.hotkey);
+      setKeyStatus(await api.apiKeyStatus());
+      toast("Settings saved");
+      setOpen(false);
+    } catch (e) {
+      toast.error("Couldn't save settings", { description: String(e) });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader
+          title="Settings"
+          description="Preferences are stored locally. API keys live in your OS keychain."
+        />
+        <DialogBody className="max-h-[64vh] space-y-6 overflow-y-auto pb-2">
+          <section>
+            <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted">Appearance</h3>
+            <div className="flex items-center gap-2">
+              <div className="flex rounded-lg bg-muted-bg p-0.5">
+                {THEMES.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => patch({ theme: t.id })}
+                    className={cn(
+                      "focus-ring h-7 rounded-md px-3 text-[12.5px] font-medium",
+                      settings?.theme === t.id ? "bg-bg text-ink shadow-sm" : "text-ink-2 hover:text-ink",
+                    )}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <label className="ml-auto flex items-center gap-2 text-[12.5px] text-ink-2">
+                Close to tray
+                <Switch
+                  checked={settings?.closeToTray ?? true}
+                  onChange={(v) => patch({ closeToTray: v })}
+                  label="Close to tray"
+                />
+              </label>
+            </div>
+          </section>
+
+          <section>
+            <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted">AI assistant</h3>
+            <div className="mb-3 flex flex-wrap gap-1.5">
+              {presets.map((p) => {
+                const active = settings?.llm.baseUrl === p.baseUrl && settings?.llm.provider === p.provider;
+                return (
+                  <button
+                    key={p.label}
+                    type="button"
+                    onClick={() => patchLlm({ ...p, model: p.model || settings?.llm.model || "" })}
+                    className={cn(
+                      "focus-ring h-7 rounded-full border px-2.5 text-[12px] font-medium",
+                      active
+                        ? "border-accent bg-accent-soft text-accent-ink"
+                        : "border-line text-ink-2 hover:border-line-strong hover:text-ink",
+                    )}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Provider">
+                <select
+                  value={settings?.llm.provider}
+                  onChange={(e) => patchLlm({ provider: e.target.value })}
+                  className="focus-ring h-8 w-full rounded-md border border-line bg-input px-2 text-[13px] text-ink"
+                >
+                  <option value="openai">OpenAI-compatible</option>
+                  <option value="anthropic">Anthropic</option>
+                </select>
+              </Field>
+              <Field label="Model">
+                <Input
+                  value={settings?.llm.model ?? ""}
+                  onChange={(e) => patchLlm({ model: e.target.value })}
+                  placeholder="gpt-4o-mini"
+                />
+              </Field>
+              <Field
+                label="Base URL"
+                className="col-span-2"
+                hint={isLocal ? "Local server — no API key needed." : undefined}
+              >
+                <Input
+                  value={settings?.llm.baseUrl ?? ""}
+                  onChange={(e) => patchLlm({ baseUrl: e.target.value })}
+                  placeholder="https://api.openai.com/v1"
+                />
+              </Field>
+              <Field
+                label="API key"
+                className="col-span-2"
+                hint={
+                  keyStatus?.configured
+                    ? keyStatus.source === "env"
+                      ? "Using the key from your environment variable."
+                      : "Saved in your OS keychain. Type a new key to replace it."
+                    : isLocal
+                      ? "Not required for local servers."
+                      : undefined
+                }
+              >
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <KeyRound className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
+                    <Input
+                      type="password"
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={keyStatus?.configured ? "••••••••••••••••" : "sk-…"}
+                      className="pl-7"
+                    />
+                  </div>
+                  <Button
+                    variant="outline"
+                    onClick={() => void test()}
+                    disabled={testing}
+                    className="shrink-0"
+                  >
+                    {testing ? <Loader2 className="animate-spin" /> : <Plug />}
+                    Test
+                  </Button>
+                </div>
+              </Field>
+            </div>
+            {testResult ? (
+              <div
+                className={cn(
+                  "mt-2 flex items-start gap-2 rounded-md px-2.5 py-2 text-[12px]",
+                  testResult.ok ? "bg-success-soft text-success" : "bg-danger-soft text-danger",
+                )}
+              >
+                {testResult.ok ? <Check className="mt-0.5 size-3.5 shrink-0" /> : null}
+                <span>{testResult.msg}</span>
+              </div>
+            ) : null}
+          </section>
+
+          <section>
+            <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted">Quick capture</h3>
+            <Field
+              label="Global hotkey"
+              hint="Works even when QuickTree is in the background. Syntax: Ctrl+Shift+Space, Alt+Q, CmdOrControl+K…"
+            >
+              <Input
+                value={settings?.hotkey ?? ""}
+                onChange={(e) => patch({ hotkey: e.target.value })}
+                className="font-mono"
+              />
+            </Field>
+          </section>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={() => void save()} disabled={!settings || saving}>
+            {saving ? <Loader2 className="animate-spin" /> : null}
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

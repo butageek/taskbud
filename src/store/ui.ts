@@ -1,0 +1,149 @@
+import { create } from "zustand";
+import type { FilterId, GanttZoom, Theme, ViewId } from "../lib/types";
+
+export interface UiPrefs {
+  view: ViewId;
+  filter: FilterId;
+  showCompleted: boolean;
+  ganttZoom: GanttZoom;
+  collapsed: Record<string, boolean>;
+  theme: Theme;
+  sidebarCollapsed: boolean;
+  showSubtasksOnBoard: boolean;
+}
+
+const PREF_KEY = "quicktree.ui";
+
+const DEFAULT_PREFS: UiPrefs = {
+  view: "list",
+  filter: "all",
+  showCompleted: true,
+  ganttZoom: "week",
+  collapsed: {},
+  theme: "system",
+  sidebarCollapsed: false,
+  showSubtasksOnBoard: false,
+};
+
+function loadPrefs(): UiPrefs {
+  try {
+    const raw = localStorage.getItem(PREF_KEY);
+    if (!raw) return DEFAULT_PREFS;
+    const parsed = JSON.parse(raw) as Partial<UiPrefs>;
+    return { ...DEFAULT_PREFS, ...parsed, collapsed: parsed.collapsed ?? {} };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+function savePrefs(p: UiPrefs) {
+  try {
+    localStorage.setItem(PREF_KEY, JSON.stringify(p));
+  } catch {
+    // ignore quota / privacy mode errors
+  }
+}
+
+export interface BreakdownRequest {
+  parentId: string | null;
+  text: string;
+}
+
+interface UiState extends UiPrefs {
+  selectedId: string | null;
+  detailOpen: boolean;
+  paletteOpen: boolean;
+  captureOpen: boolean;
+  settingsOpen: boolean;
+  helpOpen: boolean;
+  breakdown: BreakdownRequest | null;
+  /** Task pending a "delete with subtasks?" confirmation */
+  deleteRequest: string | null;
+  /** Ask the list view to scroll to (and expand) a task */
+  reveal: { id: string; nonce: number } | null;
+  hotkey: string;
+
+  setPrefs: (patch: Partial<UiPrefs>) => void;
+  select: (id: string | null) => void;
+  closeDetail: () => void;
+  toggleCollapsed: (id: string) => void;
+  setCollapsed: (ids: string[], collapsed: boolean) => void;
+  openBreakdown: (parentId: string | null, text?: string) => void;
+  closeBreakdown: () => void;
+  setHotkey: (h: string) => void;
+  requestReveal: (id: string) => void;
+}
+
+export const useUi = create<UiState>((set, get) => {
+  const prefs = loadPrefs();
+  return {
+    ...prefs,
+    selectedId: null,
+    detailOpen: false,
+    paletteOpen: false,
+    captureOpen: false,
+    settingsOpen: false,
+    helpOpen: false,
+    breakdown: null,
+    deleteRequest: null,
+    reveal: null,
+    hotkey: "Alt+Q",
+
+    setPrefs(patch) {
+      set(patch);
+      const s = get();
+      savePrefs({
+        view: s.view,
+        filter: s.filter,
+        showCompleted: s.showCompleted,
+        ganttZoom: s.ganttZoom,
+        collapsed: s.collapsed,
+        theme: s.theme,
+        sidebarCollapsed: s.sidebarCollapsed,
+        showSubtasksOnBoard: s.showSubtasksOnBoard,
+      });
+    },
+
+    select(id) {
+      set({ selectedId: id, detailOpen: id !== null });
+    },
+    closeDetail() {
+      set({ detailOpen: false, selectedId: null });
+    },
+    toggleCollapsed(id) {
+      const collapsed = { ...get().collapsed };
+      collapsed[id] = !collapsed[id];
+      get().setPrefs({ collapsed });
+    },
+    setCollapsed(ids, value) {
+      const collapsed = { ...get().collapsed };
+      for (const id of ids) collapsed[id] = value;
+      get().setPrefs({ collapsed });
+    },
+    openBreakdown(parentId, text) {
+      set({ breakdown: { parentId, text: text ?? "" } });
+    },
+    closeBreakdown() {
+      set({ breakdown: null });
+    },
+    setHotkey(h) {
+      set({ hotkey: h });
+    },
+    requestReveal(id) {
+      set((s) => ({ reveal: { id, nonce: (s.reveal?.nonce ?? 0) + 1 } }));
+    },
+  };
+});
+
+/** Apply a theme preference to <html> and follow the OS when `system`. */
+export function applyTheme(theme: Theme): () => void {
+  const root = document.documentElement;
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  const apply = () => {
+    const dark = theme === "dark" || (theme === "system" && mq.matches);
+    root.classList.toggle("dark", dark);
+  };
+  apply();
+  mq.addEventListener("change", apply);
+  return () => mq.removeEventListener("change", apply);
+}

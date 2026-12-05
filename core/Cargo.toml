@@ -1,0 +1,17 @@
+[package]
+name = "quicktree-core"
+description = "QuickTree core: data model, SQLite persistence, fractional ordering, LLM client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+ureq = { version = "3", features = ["rustls", "json"] }
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde", "clock"] }
+keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
+thiserror = "2"
+log = "0.4"
