@@ -23,7 +23,9 @@ export function PopoverContent({
           className,
         )}
         {...props}
-      />
+      >
+        {children}
+      </RadixPopover.Content>
     </RadixPopover.Portal>
   );
 }

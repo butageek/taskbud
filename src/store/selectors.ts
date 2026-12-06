@@ -1,3 +1,4 @@
+import { differenceInCalendarDays } from "date-fns";
 import { useMemo } from "react";
 import { fromISO, isOverdue, today as todayFn } from "../lib/dates.ts";
 import type { FilterId, Task, TreeRow } from "../lib/types.ts";
@@ -23,8 +24,9 @@ export function matchesFilter(
     case "upcoming": {
       if (task.status === "done") return false;
       const d = fromISO(task.dueDate);
-      if (!d || d.getTime() <= today.getTime()) return false;
-      return d.getTime() - today.getTime() < 7 * 24 * 3600 * 1000;
+      if (!d) return false;
+      const diff = differenceInCalendarDays(d, today);
+      return diff >= 1 && diff < 7;
     }
     case "inProgress":
       return task.status === "inProgress";

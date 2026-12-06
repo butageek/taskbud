@@ -41,6 +41,9 @@ const VIEW_ICON: Record<ViewId, ReactNode> = {
 
 export function CommandPalette() {
   const open = useUi((s) => s.paletteOpen);
+  const hotkey = useUi((s) => s.hotkey);
+  const showCompleted = useUi((s) => s.showCompleted);
+  const setPrefs = useUi((s) => s.setPrefs);
   const setOpen = (v: boolean) => useUi.setState({ paletteOpen: v });
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Task[]>([]);
@@ -50,13 +53,12 @@ export function CommandPalette() {
   const listRef = useRef<HTMLDivElement>(null);
 
   const commands = useMemo<Command[]>(() => {
-    const ui = useUi.getState();
     return [
       {
         id: "capture",
         label: "Quick capture",
         icon: <Inbox className="size-4" />,
-        hint: ui.hotkey,
+        hint: hotkey,
         run: () => useUi.setState({ captureOpen: true }),
       },
       {
@@ -76,27 +78,27 @@ export function CommandPalette() {
         label: "Switch to List view",
         icon: VIEW_ICON.list,
         hint: "Ctrl+1",
-        run: () => ui.setPrefs({ view: "list" }),
+        run: () => setPrefs({ view: "list" }),
       },
       {
         id: "view-board",
         label: "Switch to Board view",
         icon: VIEW_ICON.board,
         hint: "Ctrl+2",
-        run: () => ui.setPrefs({ view: "board" }),
+        run: () => setPrefs({ view: "board" }),
       },
       {
         id: "view-timeline",
         label: "Switch to Timeline view",
         icon: VIEW_ICON.timeline,
         hint: "Ctrl+3",
-        run: () => ui.setPrefs({ view: "timeline" }),
+        run: () => setPrefs({ view: "timeline" }),
       },
       {
         id: "toggle-completed",
-        label: `${ui.showCompleted ? "Hide" : "Show"} completed tasks`,
+        label: `${showCompleted ? "Hide" : "Show"} completed tasks`,
         icon: <CheckCircle2 className="size-4" />,
-        run: () => ui.setPrefs({ showCompleted: !ui.showCompleted }),
+        run: () => setPrefs({ showCompleted: !useUi.getState().showCompleted }),
       },
       {
         id: "settings",
@@ -106,8 +108,7 @@ export function CommandPalette() {
         run: () => useUi.setState({ settingsOpen: true }),
       },
     ];
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [hotkey, showCompleted, setPrefs]);
 
   useEffect(() => {
     if (!open) return;
@@ -122,20 +123,30 @@ export function CommandPalette() {
     const q = query.trim();
     if (!q) {
       setResults([]);
+      setSearching(false);
       return;
     }
+    let cancelled = false;
     setSearching(true);
     const handle = window.setTimeout(() => {
       api
         .searchTasks(q, 8)
         .then((r) => {
+          if (cancelled) return;
           setResults(r);
           setActive(0);
         })
-        .catch(() => setResults([]))
-        .finally(() => setSearching(false));
+        .catch(() => {
+          if (!cancelled) setResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
     }, 140);
-    return () => window.clearTimeout(handle);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(handle);
+    };
   }, [query]);
 
   const filteredCommands = useMemo(() => {
@@ -174,9 +185,10 @@ export function CommandPalette() {
     setOpen(false);
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll whenever the active index changes
   useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
-  }, []);
+  }, [active]);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

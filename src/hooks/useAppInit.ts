@@ -9,14 +9,17 @@ import { applyTheme, useUi } from "../store/ui";
  * Boots the app: loads tasks + settings, applies the theme, wires the OS-level
  * quick-capture hotkey (Rust emits `quick-capture`).
  */
-export function useAppInit() {
+export function useAppInit(onLoadError?: (msg: string) => void) {
   const load = useTasks((s) => s.load);
   const setPrefs = useUi((s) => s.setPrefs);
   const setHotkey = useUi((s) => s.setHotkey);
   const theme = useUi((s) => s.theme);
 
   useEffect(() => {
-    void load().catch((e) => console.error("failed to load tasks", e));
+    void load().catch((e) => {
+      console.error("failed to load tasks", e);
+      onLoadError?.(errorMessage(e));
+    });
     api
       .getSettings()
       .then((settings) => {
@@ -32,7 +35,7 @@ export function useAppInit() {
       void unlisten.then((f) => f());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [setPrefs, setHotkey, load]);
+  }, [setPrefs, setHotkey, load, onLoadError]);
 
   useEffect(() => applyTheme(theme), [theme]);
 }

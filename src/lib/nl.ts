@@ -1,4 +1,4 @@
-import { addDays, addWeeks, format, parse, startOfDay } from "date-fns";
+import { addDays, addWeeks, differenceInCalendarDays, format, parse, startOfDay } from "date-fns";
 import { today } from "./dates.ts";
 import type { Priority } from "./types";
 
@@ -48,14 +48,20 @@ function nextWeekday(name: string, now: Date, allowToday: boolean): Date | null 
 }
 
 function buildDate(month: string, day: number, year: number, now: Date): Date | null {
-  const d = parse(`${month} 1`, "LLLL d", now);
-  if (Number.isNaN(d.getTime())) return null;
-  d.setFullYear(year);
-  d.setDate(day);
-  if (Number.isNaN(d.getTime())) return null;
+  if (day < 1 || day > 31) return null;
+  // date-fns's `LLLL` accepts "Sep" and "September" but not "Sept".
+  const normMonth = month.toLowerCase() === "sept" ? "Sep" : month;
+  const parsed = parse(`${normMonth} 1`, "LLLL d", now);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const expectedMonth = parsed.getMonth();
+  const d = new Date(year, expectedMonth, day);
+  // Reject rollovers like "Feb 30" → Mar 2 or "Apr 31" → May 1.
+  if (Number.isNaN(d.getTime()) || d.getMonth() !== expectedMonth || d.getDate() !== day) return null;
   // A date that already passed this year means next year.
-  if (d.getTime() < now.getTime() - 7 * 24 * 3600 * 1000 && year === now.getFullYear()) {
-    d.setFullYear(year + 1);
+  if (differenceInCalendarDays(d, now) < -7 && year === now.getFullYear()) {
+    const next = new Date(year + 1, expectedMonth, day);
+    if (next.getMonth() !== expectedMonth || next.getDate() !== day) return null;
+    return startOfDay(next);
   }
   return startOfDay(d);
 }
@@ -107,8 +113,16 @@ export function parseQuickText(input: string, now: Date = today()): ParsedQuick 
   // ---- ISO date
   const iso = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(title);
   if (iso) {
-    const d = new Date(`${iso[1]}-${iso[2]}-${iso[3]}T00:00:00`);
-    if (!Number.isNaN(d.getTime())) {
+    const y = Number.parseInt(iso[1] as string, 10);
+    const mo = Number.parseInt(iso[2] as string, 10);
+    const day = Number.parseInt(iso[3] as string, 10);
+    const d = new Date(y, mo - 1, day);
+    if (
+      !Number.isNaN(d.getTime()) &&
+      d.getFullYear() === y &&
+      d.getMonth() === mo - 1 &&
+      d.getDate() === day
+    ) {
       dueDate = format(d, "yyyy-MM-dd");
       title = cut(title, iso);
     }
@@ -124,8 +138,8 @@ export function parseQuickText(input: string, now: Date = today()): ParsedQuick 
       { re: /\bin\s+(\d+)\s*(?:days?|d)\b/i, fn: (m) => addDays(now, Number(m[1])) },
       { re: /\bin\s+(\d+)\s*(?:weeks?|w)\b/i, fn: (m) => addWeeks(now, Number(m[1])) },
       {
-        re: new RegExp(`\\b(?:this|next|on|coming)\\s+(${WD})\\b`, "i"),
-        fn: (m) => nextWeekday(m[1] as string, now, true),
+        re: new RegExp(`\\b(this|next|on|coming)\\s+(${WD})\\b`, "i"),
+        fn: (m) => nextWeekday(m[2] as string, now, (m[1] as string).toLowerCase() !== "next"),
       },
       {
         re: new RegExp(`(?:^|\\s)(?:#\\s*)?(${WD})(?=\\s|$|[,.!])`, "i"),

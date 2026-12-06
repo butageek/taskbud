@@ -44,7 +44,26 @@ export function SettingsDialog() {
 
   const patch = (p: Partial<Settings>) => setSettings((s) => (s ? { ...s, ...p } : s));
   const patchLlm = (p: Partial<LlmConfig>) => setSettings((s) => (s ? { ...s, llm: { ...s.llm, ...p } } : s));
-  const isLocal = settings?.llm.baseUrl ? /localhost|127\.0\.0\.1/.test(settings.llm.baseUrl) : false;
+  const isLocal = settings?.llm.baseUrl
+    ? /^https?:\/\/(?:[^/@]+@)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(
+        settings.llm.baseUrl.trim(),
+      )
+    : false;
+  const provider = settings?.llm.provider;
+
+  useEffect(() => {
+    if (!open || !provider) return;
+    let cancelled = false;
+    api
+      .apiKeyStatus(provider)
+      .then((k) => {
+        if (!cancelled) setKeyStatus(k);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, provider]);
 
   const test = async () => {
     if (!settings) return;
@@ -60,16 +79,28 @@ export function SettingsDialog() {
     }
   };
 
+  const clearKey = async () => {
+    if (!settings) return;
+    try {
+      await api.clearApiKey(settings.llm.provider);
+      setApiKey("");
+      setKeyStatus(await api.apiKeyStatus(settings.llm.provider));
+      toast("API key removed");
+    } catch (e) {
+      toast.error("Couldn't remove API key", { description: String(e) });
+    }
+  };
+
   const save = async () => {
     if (!settings) return;
     setSaving(true);
     try {
-      if (apiKey.trim()) await api.setApiKey(apiKey.trim());
       const saved = await api.saveSettings(settings);
+      if (apiKey.trim()) await api.setApiKey(apiKey.trim(), saved.llm.provider);
       setSettings(saved);
       useUi.getState().setPrefs({ theme: saved.theme });
       useUi.getState().setHotkey(saved.hotkey);
-      setKeyStatus(await api.apiKeyStatus());
+      setKeyStatus(await api.apiKeyStatus(saved.llm.provider));
       toast("Settings saved");
       setOpen(false);
     } catch (e) {
@@ -202,6 +233,11 @@ export function SettingsDialog() {
                     {testing ? <Loader2 className="animate-spin" /> : <Plug />}
                     Test
                   </Button>
+                  {keyStatus?.source === "keychain" ? (
+                    <Button variant="dangerGhost" onClick={() => void clearKey()} className="shrink-0">
+                      Clear
+                    </Button>
+                  ) : null}
                 </div>
               </Field>
             </div>

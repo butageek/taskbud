@@ -1,5 +1,5 @@
 import { CornerUpLeft, Plus, Sparkles, Trash2, X } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatDue, formatMinutes, formatTimestamp, parseMinutes } from "../lib/dates";
 import {
   PRIORITIES,
@@ -47,10 +47,11 @@ export function DetailPanel() {
     return out;
   }, [task?.parentId, byId]);
 
-  if (!task) {
-    if (selectedId) closeDetail();
-    return null;
-  }
+  useEffect(() => {
+    if (!task && selectedId) closeDetail();
+  }, [task, selectedId, closeDetail]);
+
+  if (!task) return null;
 
   const kids = childrenOf[task.id] ?? [];
   const onDelete = () => {
@@ -106,13 +107,15 @@ export function DetailPanel() {
             onCycle={() => {}}
           />
           <InlineTitle
+            autoFocus={false}
             defaultValue={task.title}
             placeholder="Untitled"
             className={cn(
               "text-[17px] font-semibold leading-snug",
               task.status === "done" && "text-muted line-through",
             )}
-            onCommit={(v) => {
+            onCommit={(v, reason) => {
+              if (reason === "escape") return;
               const t = v.trim();
               if (t && t !== task.title) void update(task.id, { title: t });
               else if (!t) void update(task.id, { title: "Untitled" });
@@ -248,11 +251,16 @@ function Subtasks({ task, onBreakdown }: { task: Task; onBreakdown: () => void }
   const remove = useTasks((s) => s.remove);
   const select = useUi((s) => s.select);
   const [adding, setAdding] = useState(false);
+  const [addKey, setAddKey] = useState(0);
 
   const commitAdd = useCallback(
     (v: string) => {
       const title = v.trim();
-      if (title) void create({ parentId: task.id, title });
+      if (title) {
+        void create({ parentId: task.id, title }).catch((e) =>
+          toast.error("Couldn't add subtask", { description: String(e) }),
+        );
+      }
     },
     [create, task.id],
   );
@@ -324,6 +332,7 @@ function Subtasks({ task, onBreakdown }: { task: Task; onBreakdown: () => void }
         <div className="mt-1 flex items-center gap-2 rounded-md bg-muted-bg px-2 py-1">
           <span className="size-3.5 shrink-0 rounded-full border-[1.5px] border-line-strong" />
           <InlineTitle
+            key={addKey}
             defaultValue=""
             placeholder="Subtask title…"
             className="text-[13px]"
@@ -333,8 +342,12 @@ function Subtasks({ task, onBreakdown }: { task: Task; onBreakdown: () => void }
                 return;
               }
               commitAdd(v);
+              if (reason === "enter" && v.trim()) {
+                setAddKey((k) => k + 1);
+              } else {
+                setAdding(false);
+              }
             }}
-            onEnter={() => {}}
           />
         </div>
       ) : (

@@ -1,3 +1,4 @@
+import { differenceInCalendarDays } from "date-fns";
 import {
   CalendarClock,
   CalendarOff,
@@ -10,6 +11,7 @@ import {
   Sparkles,
   Sun,
 } from "lucide-react";
+import { useMemo } from "react";
 import { fromISO, today as todayFn } from "../lib/dates";
 import { FILTER_LABEL, type FilterId } from "../lib/types";
 import { cn } from "../lib/utils";
@@ -28,29 +30,35 @@ const FILTERS: { id: FilterId; icon: typeof Inbox }[] = [
 
 export function useFilterCounts(): Record<FilterId, number> {
   const byId = useTasks((s) => s.byId);
-  const today = todayFn();
-  const counts: Record<FilterId, number> = {
-    all: 0,
-    today: 0,
-    upcoming: 0,
-    inProgress: 0,
-    completed: 0,
-    noDate: 0,
-  };
-  for (const t of Object.values(byId)) {
-    if (t.status === "done") {
-      counts.completed += 1;
+  const showCompleted = useUi((s) => s.showCompleted);
+  return useMemo(() => {
+    const today = todayFn();
+    const counts: Record<FilterId, number> = {
+      all: 0,
+      today: 0,
+      upcoming: 0,
+      inProgress: 0,
+      completed: 0,
+      noDate: 0,
+    };
+    for (const t of Object.values(byId)) {
+      if (t.status === "done") {
+        counts.completed += 1;
+        if (showCompleted) counts.all += 1;
+        continue;
+      }
       counts.all += 1;
-      continue;
+      const d = fromISO(t.dueDate);
+      if (!d) counts.noDate += 1;
+      else {
+        const diff = differenceInCalendarDays(d, today);
+        if (diff <= 0) counts.today += 1;
+        else if (diff < 7) counts.upcoming += 1;
+      }
+      if (t.status === "inProgress") counts.inProgress += 1;
     }
-    counts.all += 1;
-    const d = fromISO(t.dueDate);
-    if (!d) counts.noDate += 1;
-    else if (d.getTime() <= today.getTime()) counts.today += 1;
-    else if (d.getTime() - today.getTime() < 7 * 24 * 3600 * 1000) counts.upcoming += 1;
-    if (t.status === "inProgress") counts.inProgress += 1;
-  }
-  return counts;
+    return counts;
+  }, [byId, showCompleted]);
 }
 
 export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {

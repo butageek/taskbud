@@ -100,6 +100,7 @@ export function BreakdownDialog() {
         });
         last = created.id;
       }
+      useUi.getState().setCollapsed([parent.id], false);
       toast(
         target
           ? `Added ${chosen.length} subtasks`
@@ -117,7 +118,8 @@ export function BreakdownDialog() {
     }
   };
 
-  const needsSettings = error && /configured|API key|HTTP 401|HTTP 404|localhost/i.test(error);
+  const needsSettings =
+    error && /configured|API key|HTTP 401|HTTP 403|HTTP 404|localhost|127\.0\.0\.1/i.test(error);
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>

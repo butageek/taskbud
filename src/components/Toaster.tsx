@@ -1,10 +1,21 @@
+import { useEffect, useState } from "react";
 import { Toaster as Sonner, toast } from "sonner";
 import { useUi } from "../store/ui";
 
 export function Toaster() {
   const theme = useUi((s) => s.theme);
-  const dark =
-    theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const [systemDark, setSystemDark] = useState(
+    () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => setSystemDark(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  const dark = theme === "dark" || (theme === "system" && systemDark);
   return (
     <Sonner
       theme={dark ? "dark" : "light"}

@@ -62,7 +62,7 @@ export function between(a?: string | null, b?: string | null): string {
   throw new Error(`cannot place a key between "${a}" and "${b}"`);
 }
 
-/** `true` when `a <= key < b` (open ends allowed). */
+/** `true` when `a < key < b` (open ends allowed). */
 export function isBetween(key: string, a?: string | null, b?: string | null): boolean {
   return isValid(key) && (a == null || a < key) && (b == null || key < b);
 }

@@ -152,8 +152,18 @@ export const useTasks = create<TasksState>((set, get) => ({
       const list = (nextChildren[newKey] ?? []).filter((id) => id !== r.task.id);
       nextChildren[newKey] = insertSorted(list, r.task.id, nextById);
     }
+    if (r.keyUpdates.length) {
+      const touched = new Set<string>();
+      for (const u of r.keyUpdates) {
+        const t = nextById[u.id];
+        if (t && t.orderKey !== u.orderKey) {
+          nextById[u.id] = { ...t, orderKey: u.orderKey };
+          touched.add(keyOf(t.parentId));
+        }
+      }
+      for (const k of touched) nextChildren[k] = sortSiblings(nextChildren[k] ?? [], nextById);
+    }
     set({ byId: nextById, children: nextChildren });
-    if (r.keyUpdates.length) get().applyKeyUpdates(r.keyUpdates);
   },
 
   setLocal(task) {
@@ -233,7 +243,12 @@ export const useTasks = create<TasksState>((set, get) => ({
       set((s) => ({ byId: { ...s.byId, [id]: saved } }));
       return saved;
     } catch (e) {
-      set((s) => ({ byId: { ...s.byId, [id]: prev } }));
+      // Only restore `prev` if no newer optimistic update superseded `next`.
+      if (get().byId[id] === next) {
+        set((s) => ({ byId: { ...s.byId, [id]: prev } }));
+      } else {
+        void get().load();
+      }
       throw e;
     }
   },
@@ -277,7 +292,6 @@ export const useTasks = create<TasksState>((set, get) => ({
     } catch {
       orderKey = undefined;
     }
-    const snapshot = { byId, children };
     if (orderKey) {
       set((s) => {
         const moved: Task = {
@@ -305,7 +319,9 @@ export const useTasks = create<TasksState>((set, get) => ({
       });
       get().applyResult(result);
     } catch (e) {
-      set({ ...snapshot });
+      // Reload from SQLite instead of restoring a stale full-store snapshot
+      // that could wipe out concurrent mutations.
+      void get().load();
       throw e;
     }
   },

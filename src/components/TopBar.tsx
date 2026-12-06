@@ -1,6 +1,5 @@
 import {
   CalendarRange,
-  Check,
   KanbanSquare,
   LayoutList,
   Search,
@@ -8,16 +7,17 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
-import type { ReactNode } from "react";
 import { VIEW_LABEL, type ViewId } from "../lib/types";
 import { cn } from "../lib/utils";
 import { useUi } from "../store/ui";
 import {
   DropdownCheckboxItem,
   DropdownContent,
+  DropdownItem,
   DropdownLabel,
   DropdownMenu,
   DropdownMenuTrigger,
+  DropdownSeparator,
 } from "./ui/dropdown-menu";
 import { Kbd } from "./ui/kbd";
 import { Tooltip } from "./ui/tooltip";
@@ -101,7 +101,6 @@ export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {
             checked={showCompleted}
             onCheckedChange={(v) => setPrefs({ showCompleted: v === true })}
           >
-            <Check className="size-3.5 opacity-0" />
             Show completed tasks
           </DropdownCheckboxItem>
           {view === "board" ? (
@@ -109,11 +108,10 @@ export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {
               checked={showSubtasksOnBoard}
               onCheckedChange={(v) => setPrefs({ showSubtasksOnBoard: v === true })}
             >
-              <Check className="size-3.5 opacity-0" />
               Show subtasks as cards
             </DropdownCheckboxItem>
           ) : null}
-          <DropdownMenuSeparator />
+          <DropdownSeparator />
           <DropdownItem onSelect={onOpenSettings}>
             <Settings className="size-3.5" />
             Settings…
@@ -129,21 +127,5 @@ export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {
         Add task
       </button>
     </header>
-  );
-}
-
-function DropdownMenuSeparator() {
-  return <div className="my-1 h-px bg-line" />;
-}
-
-function DropdownItem({ children, onSelect }: { children: ReactNode; onSelect: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      className="flex w-full cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-ink outline-none hover:bg-hover [&_svg]:size-3.5 [&_svg]:text-muted"
-    >
-      {children}
-    </button>
   );
 }

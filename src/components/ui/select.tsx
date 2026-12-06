@@ -81,7 +81,9 @@ export function SelectCustomItem({
       <RadixSelect.ItemIndicator className="absolute left-2 flex size-4 items-center justify-center text-accent">
         <Check className="size-3.5" />
       </RadixSelect.ItemIndicator>
-      {children}
+      <RadixSelect.ItemText asChild>
+        <span className="inline-flex items-center gap-2">{children}</span>
+      </RadixSelect.ItemText>
     </RadixSelect.Item>
   );
 }

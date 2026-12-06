@@ -34,9 +34,9 @@ export const api = {
   getSettings: () => call<Settings>("get_settings"),
   saveSettings: (settings: Settings) => call<Settings>("save_settings", { settings }),
   llmPresets: () => call<LlmConfig[]>("llm_presets"),
-  apiKeyStatus: () => call<ApiKeyStatus>("api_key_status"),
-  setApiKey: (key: string) => call<void>("set_api_key", { key }),
-  clearApiKey: () => call<void>("clear_api_key"),
+  apiKeyStatus: (provider?: string) => call<ApiKeyStatus>("api_key_status", { provider }),
+  setApiKey: (key: string, provider?: string) => call<void>("set_api_key", { key, provider }),
+  clearApiKey: (provider?: string) => call<void>("clear_api_key", { provider }),
 
   testLlm: (config?: LlmConfig, apiKey?: string) => call<string>("test_llm", { config, apiKey }),
   aiBreakdown: (text: string, context?: string | null) =>

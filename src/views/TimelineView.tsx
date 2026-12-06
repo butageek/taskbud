@@ -5,6 +5,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DateChip } from "../components/DateChip";
 import { TaskCheckbox } from "../components/StatusIcon";
+import { toast } from "../components/Toaster";
 import { dayDiff, daysInRange, formatDue, fromISO, isWeekend, monthBands, today, toISO } from "../lib/dates";
 import type { GanttZoom, Task, TreeRow } from "../lib/types";
 import { cn } from "../lib/utils";
@@ -72,9 +73,8 @@ export function TimelineView() {
   const toggleCollapsed = useUi((s) => s.toggleCollapsed);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const didInitScroll = useRef(false);
 
-  const todayIso = useMemo(() => toISO(today()), []);
+  const todayIso = toISO(today());
   const days = useMemo(
     () =>
       daysInRange(
@@ -105,7 +105,6 @@ export function TimelineView() {
     if (!el) return;
     const target = LEFT_W + xOf(todayIso) - Math.max(160, (el.clientWidth - LEFT_W) / 2.5);
     el.scrollLeft = Math.max(0, target);
-    didInitScroll.current = true;
   }, [xOf, todayIso]);
 
   const bands = useMemo(() => monthBands(days), [days]);
@@ -220,10 +219,28 @@ export function TimelineView() {
                   selected={row.task.id === selectedId}
                   onSelect={select}
                   onToggleCollapse={toggleCollapsed}
-                  onChangeDates={(id, patch) => void update(id, patch)}
+                  onChangeDates={(id, patch) =>
+                    void update(id, patch).catch((err) =>
+                      toast.error("Couldn't update dates", { description: String(err) }),
+                    )
+                  }
                   onToggleDone={(id) => {
                     const t = byId[id];
-                    if (t) void update(id, { status: t.status === "done" ? "todo" : "done" });
+                    if (t) {
+                      void update(id, { status: t.status === "done" ? "todo" : "done" }).catch((err) =>
+                        toast.error("Couldn't update task", { description: String(err) }),
+                      );
+                    }
+                  }}
+                  onCycleStatus={(id) => {
+                    const t = byId[id];
+                    if (t) {
+                      const next =
+                        t.status === "todo" ? "inProgress" : t.status === "inProgress" ? "done" : "todo";
+                      void update(id, { status: next }).catch((err) =>
+                        toast.error("Couldn't update task", { description: String(err) }),
+                      );
+                    }
                   }}
                   xOf={xOf}
                 />
@@ -247,6 +264,7 @@ interface TimelineRowProps {
   onToggleCollapse: (id: string) => void;
   onChangeDates: (id: string, patch: { startDate?: string | null; dueDate?: string | null }) => void;
   onToggleDone: (id: string) => void;
+  onCycleStatus: (id: string) => void;
   xOf: (iso: string) => number;
 }
 
@@ -278,8 +296,8 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
     const end = toISO(addDays(fromISO(d.r0.end) as Date, delta));
     if (d.mode === "move") setPreview({ start, end });
     else if (d.mode === "start")
-      setPreview(delta >= dayDiff(d.r0.start, d.r0.end) ? null : { start, end: d.r0.end });
-    else setPreview(delta <= -dayDiff(d.r0.start, d.r0.end) ? null : { start: d.r0.start, end });
+      setPreview(delta > dayDiff(d.r0.start, d.r0.end) ? null : { start, end: d.r0.end });
+    else setPreview(delta < -dayDiff(d.r0.start, d.r0.end) ? null : { start: d.r0.start, end });
   };
   const onPointerUp = () => {
     const d = dragRef.current;
@@ -290,8 +308,14 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
     }
     const patch: { startDate?: string | null; dueDate?: string | null } = {};
     if (task.startDate || task.dueDate) {
-      if (preview.start !== (task.startDate ?? task.dueDate)) patch.startDate = preview.start;
-      if (preview.end !== (task.dueDate ?? task.startDate)) patch.dueDate = preview.end;
+      if (d.mode === "move") {
+        // Keep single-date tasks (dueDate-only or startDate-only) single-date when moving.
+        if (task.startDate && preview.start !== task.startDate) patch.startDate = preview.start;
+        if (task.dueDate && preview.end !== task.dueDate) patch.dueDate = preview.end;
+      } else {
+        if (preview.start !== (task.startDate ?? task.dueDate)) patch.startDate = preview.start;
+        if (preview.end !== (task.dueDate ?? task.startDate)) patch.dueDate = preview.end;
+      }
     } else {
       // summary bar dragged: put the aggregate range on the parent itself
       patch.startDate = preview.start;
@@ -314,7 +338,7 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
       {/* left: task cell */}
       <div
         className={cn(
-          "sticky left-0 z-10 flex items-center gap-1.5 border-b border-r border-line bg-bg pr-2 transition-colors",
+          "sticky left-0 z-10 flex h-full items-center gap-1.5 border-b border-r border-line bg-bg pr-2 transition-colors",
           p.selected ? "bg-active" : "hover:bg-hover",
         )}
         style={{ width: LEFT_W, paddingLeft: 8 + p.row.depth * 20 }}
@@ -337,7 +361,7 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
         <TaskCheckbox
           status={task.status}
           onToggle={() => p.onToggleDone(task.id)}
-          onCycle={() => p.onToggleDone(task.id)}
+          onCycle={() => p.onCycleStatus(task.id)}
         />
         <span className={cn("min-w-0 flex-1 truncate text-[12.5px]", done && "text-muted line-through")}>
           {task.title || "Untitled"}

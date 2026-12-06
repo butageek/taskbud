@@ -149,7 +149,7 @@ export function ListView() {
     if (!el) return;
     const ae = document.activeElement as HTMLElement | null;
     const aeIsRow = ae?.dataset?.rowId ? rowRefs.current.has(ae.dataset.rowId) : false;
-    const aeInDraft = ae?.tagName === "TEXTAREA" && ae.closest(`[data-row-id="${focusedId}"]`) === el;
+    const aeInDraft = ae?.tagName === "TEXTAREA" && ae.closest("[data-row-id]") === el;
     if (ae === document.body || aeIsRow || aeInDraft) {
       if (document.activeElement !== el && !aeInDraft) el.focus({ preventScroll: true });
     }
@@ -234,16 +234,20 @@ export function ListView() {
         return;
       }
       setDraft(null);
-      const created = await create({
-        parentId: draft.parentId,
-        title,
-        afterId: draft.afterId,
-        beforeId: draft.beforeId,
-      });
-      if (key === "enter") {
-        startDraft({ parentId: created.parentId, afterId: created.id, beforeId: null });
-      } else {
-        setFocusedId(created.id);
+      try {
+        const created = await create({
+          parentId: draft.parentId,
+          title,
+          afterId: draft.afterId,
+          beforeId: draft.beforeId,
+        });
+        if (key === "enter") {
+          startDraft({ parentId: created.parentId, afterId: created.id, beforeId: null });
+        } else {
+          setFocusedId(created.id);
+        }
+      } catch (e) {
+        toast.error("Couldn't add task", { description: String(e) });
       }
     },
     [draft, byId, create, startDraft, setCollapsed, indexOf, virtualizer],
@@ -281,29 +285,31 @@ export function ListView() {
       if (selectedId === task.id) select(null);
       setEditing((e) => (e?.id === task.id ? null : e));
       setFocusedId(prev);
-      void remove(task.id).then(() => {
-        toast("Deleted", {
-          description: task.title,
-          action: {
-            label: "Undo",
-            onClick: () => {
-              void create({
-                id: task.id,
-                parentId: task.parentId,
-                title: task.title,
-                notes: task.notes,
-                status: task.status,
-                priority: task.priority,
-                dueDate: task.dueDate,
-                startDate: task.startDate,
-                estimateMinutes: task.estimateMinutes,
-                afterId: prev,
-                beforeId: next,
-              });
+      void remove(task.id)
+        .then(() => {
+          toast("Deleted", {
+            description: task.title,
+            action: {
+              label: "Undo",
+              onClick: () => {
+                void create({
+                  id: task.id,
+                  parentId: task.parentId,
+                  title: task.title,
+                  notes: task.notes,
+                  status: task.status,
+                  priority: task.priority,
+                  dueDate: task.dueDate,
+                  startDate: task.startDate,
+                  estimateMinutes: task.estimateMinutes,
+                  afterId: prev,
+                  beforeId: next,
+                }).catch((e) => toast.error("Couldn't restore task", { description: String(e) }));
+              },
             },
-          },
-        });
-      });
+          });
+        })
+        .catch((e) => toast.error("Couldn't delete task", { description: String(e) }));
     },
     [children, indexOf, displayRows, selectedId, select, remove, create],
   );
@@ -399,7 +405,9 @@ export function ListView() {
           if (r.depth < row.depth) break;
           if (r.depth === row.depth && r.task.parentId === t.parentId && r.task.id !== id) {
             setCollapsed([r.task.id], false);
-            void move({ id, newParentId: r.task.id });
+            void move({ id, newParentId: r.task.id }).catch((e) =>
+              toast.error("Couldn't indent task", { description: String(e) }),
+            );
             return;
           }
         }
@@ -409,7 +417,9 @@ export function ListView() {
         if (!t?.parentId) return;
         const parent = byId[t.parentId];
         if (!parent) return;
-        void move({ id, newParentId: parent.parentId, afterId: parent.id });
+        void move({ id, newParentId: parent.parentId, afterId: parent.id }).catch((e) =>
+          toast.error("Couldn't outdent task", { description: String(e) }),
+        );
       },
       remove: (id) => {
         const t = byId[id];
@@ -422,11 +432,11 @@ export function ListView() {
       duplicate: (id) => {
         const t = byId[id];
         if (!t) return;
-        void duplicateTree({ ...t, title: t.title ? `${t.title} (copy)` : t.title }, t.parentId, t.id).then(
-          (c) => {
+        void duplicateTree({ ...t, title: t.title ? `${t.title} (copy)` : t.title }, t.parentId, t.id)
+          .then((c) => {
             if (c) toast("Duplicated", { description: c.title });
-          },
-        );
+          })
+          .catch((e) => toast.error("Couldn't duplicate task", { description: String(e) }));
       },
     }),
     [
@@ -475,7 +485,8 @@ export function ListView() {
         if (row.hasChildren && row.expanded) toggleCollapsed(id);
         else if (t.parentId) {
           setFocusedId(t.parentId);
-          virtualizer.scrollToIndex(indexOf(t.parentId), { align: "auto" });
+          const pi = indexOf(t.parentId);
+          if (pi >= 0) virtualizer.scrollToIndex(pi, { align: "auto" });
         }
       } else if (e.key === "Tab") {
         e.preventDefault();
@@ -559,14 +570,16 @@ export function ListView() {
     if (!targetRow) return;
     if (target.pos === "child") {
       setCollapsed([target.id], false);
-      void move({ id: src, newParentId: target.id });
+      void move({ id: src, newParentId: target.id }).catch((err) =>
+        toast.error("Couldn't move task", { description: String(err) }),
+      );
     } else {
       void move({
         id: src,
         newParentId: targetRow.task.parentId,
         beforeId: target.pos === "before" ? target.id : null,
         afterId: target.pos === "after" ? target.id : null,
-      });
+      }).catch((err) => toast.error("Couldn't move task", { description: String(err) }));
     }
   };
   const onDragCancel = (_e: DragCancelEvent) => {
@@ -644,7 +657,7 @@ export function ListView() {
                     dropPos={dropTarget?.id === row.task.id ? dropTarget.pos : null}
                     dragging={row.task.id === activeId}
                     actions={actions}
-                    onRowKeyDown={(e) => onRowKeyDown(row, e)}
+                    onRowKeyDown={onRowKeyDown}
                     onDraftCommit={commitDraft}
                     measureRef={virtualizer.measureElement}
                     registerRowRef={registerRowRef}
@@ -713,7 +726,7 @@ interface VirtualRowProps {
   dropPos: DropPos;
   dragging: boolean;
   actions: RowActions;
-  onRowKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => void;
+  onRowKeyDown: (row: TreeRow, e: ReactKeyboardEvent<HTMLDivElement>) => void;
   onDraftCommit: (value: string, key: DraftKey) => void;
   measureRef: (el: HTMLElement | null) => void;
   registerRowRef: (id: string, el: HTMLElement | null) => void;
@@ -731,10 +744,8 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
       ref={(el) => {
         p.measureRef(el);
         setDropRef(el);
-        p.registerRowRef(p.row.task.id, el);
       }}
       data-index={p.index}
-      data-row-id={p.row.task.id}
       className="absolute left-0 w-full"
       style={{ transform: `translateY(${p.startY}px)` }}
     >
@@ -752,6 +763,7 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
         actions={p.actions}
         onRowKeyDown={p.onRowKeyDown}
         onDraftCommit={p.onDraftCommit}
+        registerRowRef={p.registerRowRef}
         setDragRef={setDragRef}
         dragListeners={listeners}
         isDraggingHandle={isDragging}

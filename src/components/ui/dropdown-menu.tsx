@@ -16,7 +16,9 @@ export function DropdownContent({ className, children, ...props }: RadixMenu.Dro
           className,
         )}
         {...props}
-      />
+      >
+        {children}
+      </RadixMenu.Content>
     </RadixMenu.Portal>
   );
 }
@@ -51,7 +53,7 @@ export function DropdownCheckboxItem({
   return (
     <RadixMenu.CheckboxItem
       className={cn(
-        "flex cursor-pointer select-none items-center gap-2 rounded-md py-1.5 pl-7 pr-2 text-ink outline-none data-[highlighted]:bg-hover",
+        "relative flex cursor-pointer select-none items-center gap-2 rounded-md py-1.5 pl-7 pr-2 text-ink outline-none data-[highlighted]:bg-hover",
         className,
       )}
       {...props}

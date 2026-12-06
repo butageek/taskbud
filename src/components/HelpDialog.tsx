@@ -31,7 +31,15 @@ const SHORTCUTS: { keys: string[]; label: string; group: string }[] = [
 
 export function HelpDialog() {
   const open = useUi((s) => s.helpOpen);
-  const groups = Array.from(new Set(SHORTCUTS.map((s) => s.group)));
+  const hotkey = useUi((s) => s.hotkey);
+  const hotkeyParts = hotkey
+    .split("+")
+    .map((k) => k.trim())
+    .filter(Boolean);
+  const shortcuts = SHORTCUTS.map((s) =>
+    s.label === "Quick capture (global hotkey)" && hotkeyParts.length ? { ...s, keys: hotkeyParts } : s,
+  );
+  const groups = Array.from(new Set(shortcuts.map((s) => s.group)));
   return (
     <Dialog open={open} onOpenChange={(o) => useUi.setState({ helpOpen: o })}>
       <DialogContent className="max-w-md">
@@ -44,17 +52,19 @@ export function HelpDialog() {
             <section key={g} className="mb-4">
               <h3 className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">{g}</h3>
               <dl className="space-y-1">
-                {SHORTCUTS.filter((s) => s.group === g).map((s) => (
-                  <div
-                    key={s.label}
-                    className="flex items-center justify-between gap-4 rounded-md px-1 py-0.5 hover:bg-hover"
-                  >
-                    <dt className="text-[13px] text-ink">{s.label}</dt>
-                    <dd className="flex items-center gap-1">
-                      <Keys keys={s.keys} />
-                    </dd>
-                  </div>
-                ))}
+                {shortcuts
+                  .filter((s) => s.group === g)
+                  .map((s) => (
+                    <div
+                      key={s.label}
+                      className="flex items-center justify-between gap-4 rounded-md px-1 py-0.5 hover:bg-hover"
+                    >
+                      <dt className="text-[13px] text-ink">{s.label}</dt>
+                      <dd className="flex items-center gap-1">
+                        <Keys keys={s.keys} />
+                      </dd>
+                    </div>
+                  ))}
               </dl>
             </section>
           ))}

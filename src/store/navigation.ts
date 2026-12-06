@@ -17,7 +17,10 @@ export function revealTask(id: string, opts: { view?: ViewId } = {}): void {
   for (const a of ancestors) collapsed[a] = false;
   const patch: Partial<typeof ui> = { collapsed, view: opts.view ?? ui.view };
   const task = byId[id];
-  if (task && !matchesFilter(task, ui.filter, ui.showCompleted)) patch.filter = "all";
+  if (task && !matchesFilter(task, ui.filter, ui.showCompleted)) {
+    patch.filter = "all";
+    if (task.status === "done" && !ui.showCompleted) patch.showCompleted = true;
+  }
   if (opts.view && opts.view !== "timeline" && opts.view !== "list") {
     // board/timeline don't support per-row scroll reveals; just switch view
     ui.setPrefs({ view: opts.view });

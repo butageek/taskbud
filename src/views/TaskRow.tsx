@@ -56,13 +56,14 @@ interface TaskRowProps {
   dragging: boolean;
   overlay?: boolean;
   actions: RowActions;
-  onRowKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => void;
+  onRowKeyDown: (row: TreeRow, e: ReactKeyboardEvent<HTMLDivElement>) => void;
   onDraftCommit: (
     value: string,
     viaKey: "enter" | "blur" | "escape" | "tab" | "shift-tab" | "backspace-empty",
   ) => void;
   measureRef?: (el: HTMLElement | null) => void;
   setDropRef?: (el: HTMLElement | null) => void;
+  registerRowRef?: (id: string, el: HTMLElement | null) => void;
   dragListeners?: DraggableSyntheticListeners;
   setDragRef?: (el: HTMLElement | null) => void;
   isDraggingHandle?: boolean;
@@ -88,6 +89,7 @@ export const TaskRow = ({
   onDraftCommit,
   measureRef,
   setDropRef,
+  registerRowRef,
   dragListeners,
   setDragRef,
   isDraggingHandle,
@@ -298,9 +300,7 @@ export const TaskRow = ({
             <DropdownContent align="end" onClick={(e) => e.stopPropagation()}>
               <DropdownItem onSelect={() => actions.addBelow(task.id)}>Add task below</DropdownItem>
               <DropdownItem onSelect={() => actions.addChild(task.id)}>Add subtask</DropdownItem>
-              <DropdownItem onSelect={() => actions.indent(task.id)} disabled={row.depth === 0}>
-                Indent
-              </DropdownItem>
+              <DropdownItem onSelect={() => actions.indent(task.id)}>Indent</DropdownItem>
               <DropdownItem onSelect={() => actions.outdent(task.id)} disabled={row.depth === 0}>
                 Outdent
               </DropdownItem>
@@ -331,6 +331,7 @@ export const TaskRow = ({
       ref={(el) => {
         measureRef?.(el);
         setDropRef?.(el);
+        registerRowRef?.(task.id, el);
       }}
       data-row-id={task.id}
       tabIndex={-1}
@@ -338,7 +339,7 @@ export const TaskRow = ({
         e.stopPropagation();
         actions.select(task.id);
       }}
-      onKeyDown={onRowKeyDown}
+      onKeyDown={(e) => onRowKeyDown(row, e)}
       className={cn("outline-none", focused && "rounded-md ring-1 ring-inset ring-accent/50")}
     >
       {body}

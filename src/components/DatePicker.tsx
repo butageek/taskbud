@@ -51,7 +51,13 @@ export function DatePicker({
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setCursor(startOfMonth(fromISO(value) ?? new Date()));
+        setOpen(next);
+      }}
+    >
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent align={align} className="w-auto p-2">
         <div className="flex">

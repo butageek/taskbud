@@ -114,11 +114,15 @@ export function startOfBand(d: Date): Date {
 
 export function monthBands(days: DayCell[]): { label: string; start: number; span: number }[] {
   const bands: { label: string; start: number; span: number }[] = [];
+  let lastKey = "";
   days.forEach((c, i) => {
     const key = format(c.date, "yyyy-MM");
     const last = bands[bands.length - 1];
-    if (last && last.label === key) last.span += 1;
-    else bands.push({ label: format(c.date, "MMM yyyy"), start: i, span: 1 });
+    if (last && lastKey === key) last.span += 1;
+    else {
+      lastKey = key;
+      bands.push({ label: format(c.date, "MMM yyyy"), start: i, span: 1 });
+    }
   });
   return bands;
 }

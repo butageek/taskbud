@@ -34,10 +34,10 @@ const setHelp = (v: boolean) => useUi.setState({ helpOpen: v });
 const setSettings = (v: boolean) => useUi.setState({ settingsOpen: v });
 
 export function App() {
-  useAppInit();
   const loaded = useTasks((s) => s.loaded);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadNonce, setLoadNonce] = useState(0);
+  useAppInit(setLoadError);
   const view = useUi((s) => s.view);
   const detailOpen = useUi((s) => s.detailOpen);
   const setPrefs = useUi((s) => s.setPrefs);

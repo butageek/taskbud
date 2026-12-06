@@ -27,7 +27,13 @@ test("extracts relative dates", () => {
   assert.equal(parseQuickText("Pay taxes apr 15", now).dueDate, "2027-04-15");
   assert.equal(parseQuickText("Launch 15 Aug", now).dueDate, "2026-08-15");
   assert.equal(parseQuickText("Launch Aug 3 2027", now).dueDate, "2027-08-03");
+  assert.equal(parseQuickText("Launch Sept 10", now).dueDate, "2026-09-10");
   assert.equal(parseQuickText("Call 2026-12-24", now).dueDate, "2026-12-24");
+  // "next <weekday>" on that same weekday must advance by 7 days, not resolve to today.
+  assert.equal(parseQuickText("Standup next wednesday", now).dueDate, "2026-08-12");
+  // Invalid calendar dates must not roll over into the next month.
+  assert.equal(parseQuickText("Pay feb 30", now).dueDate, null);
+  assert.equal(parseQuickText("Pay 2026-02-31", now).dueDate, null);
 });
 
 test("strips matched tokens from title and keeps words intact", () => {

@@ -18,6 +18,7 @@ export function InlineTitle({
   className,
   placeholder,
   selectAll,
+  autoFocus = true,
 }: {
   defaultValue: string;
   onCommit: (value: string, reason: CommitReason) => void;
@@ -26,11 +27,13 @@ export function InlineTitle({
   className?: string;
   placeholder?: string;
   selectAll?: boolean;
+  autoFocus?: boolean;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const committed = useRef(false);
 
   useLayoutEffect(() => {
+    if (!autoFocus) return;
     const el = ref.current;
     if (!el) return;
     el.focus();
@@ -39,7 +42,7 @@ export function InlineTitle({
       const len = el.value.length;
       el.setSelectionRange(len, len);
     }
-  }, [selectAll]);
+  }, [autoFocus, selectAll]);
 
   useEffect(() => {
     const el = ref.current;
@@ -66,8 +69,13 @@ export function InlineTitle({
         "autogrow block w-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-muted",
         className,
       )}
+      onFocus={() => {
+        // Re-arm for persistent editors (like DetailPanel) that stay mounted across edits.
+        committed.current = false;
+      }}
       onKeyDown={(e) => {
         e.stopPropagation();
+        if (e.nativeEvent.isComposing) return;
         if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
           if (committed.current) return;
@@ -81,10 +89,11 @@ export function InlineTitle({
           e.preventDefault();
           if (committed.current) return;
           committed.current = true;
+          if (ref.current) ref.current.value = defaultValue;
           onCommit(defaultValue, "escape");
+          ref.current?.blur();
           return;
         }
-        if (e.nativeEvent.isComposing) return;
         if (onSpecialKey?.(e)) {
           e.preventDefault();
         }

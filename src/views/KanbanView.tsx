@@ -1,11 +1,20 @@
 import type { DragEndEvent, DragOverEvent, DragStartEvent } from "@dnd-kit/core";
-import { closestCorners, DndContext, DragOverlay, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import {
+  closestCorners,
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  useDroppable,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Plus } from "lucide-react";
 import { useRef, useState } from "react";
 import { DateChip } from "../components/DateChip";
 import { PriorityFlag, StatusIcon } from "../components/StatusIcon";
+import { toast } from "../components/Toaster";
 import { STATUS_LABEL, STATUSES, type Status, type Task } from "../lib/types";
 import { cn } from "../lib/utils";
 import { useBoardTasks, useChildProgress, useTask } from "../store/selectors";
@@ -22,7 +31,9 @@ export function KanbanView() {
   const select = useUi((s) => s.select);
   const setPrefs = useUi((s) => s.setPrefs);
   const selectedId = useUi((s) => s.selectedId);
+  const showSubtasksOnBoard = useUi((s) => s.showSubtasksOnBoard);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const startColumn = useRef<Status | null>(null);
   const lastColumn = useRef<Status | null>(null);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
@@ -31,8 +42,11 @@ export function KanbanView() {
   const isColumn = (id: string) => (STATUSES as readonly string[]).includes(id);
 
   const onDragStart = (e: DragStartEvent) => {
-    setActiveId(String(e.active.id));
-    lastColumn.current = columnOf(String(e.active.id));
+    const id = String(e.active.id);
+    const col = columnOf(id);
+    setActiveId(id);
+    startColumn.current = col;
+    lastColumn.current = col;
   };
 
   const onDragOver = (e: DragOverEvent) => {
@@ -44,19 +58,38 @@ export function KanbanView() {
     const task = byId[activeId];
     if (!task || task.status === targetStatus) return;
     lastColumn.current = targetStatus;
-    void update(activeId, { status: targetStatus });
+    void update(activeId, { status: targetStatus }).catch((err) =>
+      toast.error("Couldn't update status", { description: String(err) }),
+    );
+  };
+
+  const onDragCancel = () => {
+    const src = activeId;
+    const orig = startColumn.current;
+    setActiveId(null);
+    startColumn.current = null;
+    lastColumn.current = null;
+    if (src && orig && byId[src]?.status !== orig) {
+      void update(src, { status: orig }).catch(() => {});
+    }
   };
 
   const onDragEnd = (e: DragEndEvent) => {
     const src = activeId;
     setActiveId(null);
+    startColumn.current = null;
+    lastColumn.current = null;
     if (!src || !e.over) return;
     const task = byId[src];
     if (!task) return;
     const overId = String(e.over.id);
     if (isColumn(overId)) {
       // dropped on empty column space: status already applied on dragOver
-      if (task.status !== overId) void update(src, { status: overId as Status });
+      if (task.status !== overId) {
+        void update(src, { status: overId as Status }).catch((err) =>
+          toast.error("Couldn't update status", { description: String(err) }),
+        );
+      }
       return;
     }
     const over = byId[overId];
@@ -70,7 +103,9 @@ export function KanbanView() {
       const newIndex = sibs.indexOf(overId);
       if (oldIndex >= 0 && newIndex >= 0 && oldIndex !== newIndex) {
         const afterId = newIndex > oldIndex ? overId : (sibs[newIndex - 1] ?? null);
-        void move({ id: src, newParentId: task.parentId, afterId, beforeId: afterId ? null : overId });
+        void move({ id: src, newParentId: task.parentId, afterId, beforeId: afterId ? null : overId }).catch(
+          (err) => toast.error("Couldn't reorder task", { description: String(err) }),
+        );
       }
     }
   };
@@ -84,7 +119,7 @@ export function KanbanView() {
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDragEnd={onDragEnd}
-      onDragCancel={() => setActiveId(null)}
+      onDragCancel={onDragCancel}
     >
       <div className="h-full overflow-x-auto overflow-y-hidden">
         <div className="flex h-full min-w-max items-stretch gap-4 px-6 py-4">
@@ -114,9 +149,9 @@ export function KanbanView() {
                   <button
                     type="button"
                     className="text-accent-ink hover:underline"
-                    onClick={() => setPrefs({ showSubtasksOnBoard: !useUi.getState().showSubtasksOnBoard })}
+                    onClick={() => setPrefs({ showSubtasksOnBoard: !showSubtasksOnBoard })}
                   >
-                    {useUi.getState().showSubtasksOnBoard ? "Hide" : "Show"} subtasks as cards
+                    {showSubtasksOnBoard ? "Hide" : "Show"} subtasks as cards
                   </button>
                 </li>
               </ul>
@@ -146,7 +181,7 @@ function Column({
   onSelect: (id: string) => void;
   onAdd: () => void;
 }) {
-  const { setNodeRef } = useSortable({ id: status, data: { column: true } });
+  const { setNodeRef } = useDroppable({ id: status, data: { column: true } });
   const empty = tasks.length === 0;
   return (
     <section ref={setNodeRef} className="flex shrink-0 flex-col rounded-xl" style={{ width: COLUMN_W }}>
