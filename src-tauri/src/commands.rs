@@ -132,11 +132,11 @@ pub async fn api_key_status(
     provider: Option<String>,
 ) -> Result<ApiKeyStatus, CoreError> {
     let saved_llm = state.settings().llm;
+    let is_local = saved_llm.is_local();
     let provider = provider
         .map(|p| p.trim().to_string())
         .filter(|p| !p.is_empty())
         .unwrap_or(saved_llm.provider);
-    let is_local = saved_llm.is_local();
     let source = secret::api_key_source(&provider)?;
     Ok(ApiKeyStatus {
         configured: source != "none",
