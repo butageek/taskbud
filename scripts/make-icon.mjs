@@ -33,7 +33,7 @@ const sdSegment = (px, py, ax, ay, bx, by, r) => {
 const sdSuperellipse = (px, py, cx, cy, a, p = 5) => {
   const nx = Math.abs(px - cx) / a;
   const ny = Math.abs(py - cy) / a;
-  return (Math.pow(Math.pow(nx, p) + Math.pow(ny, p), 1 / p) - 1) * a;
+  return ((nx ** p + ny ** p) ** (1 / p) - 1) * a;
 };
 
 // -------------------------------------------------------------------- palette
@@ -44,24 +44,26 @@ const EMERALD_DEEP = [4, 120, 87]; // emerald-700
 const WHITE = [255, 255, 255];
 
 // The mark, in scene space: a row, and two rows indented under it.
-const ROW = [
+// Each row is [ax, ay, bx, by, radius]: a capsule from a to b.
+const ROWS = [
   [330, 392, 694, 392, 44], // parent
   [470, 524, 694, 524, 36], // child
   [470, 640, 610, 640, 36], // child, shorter
 ];
+const CENTER = SCENE / 2;
 
 function sample(x, y) {
   // returns [r,g,b,a]
-  if (sdSuperellipse(x, y, 512, 512, 504, 5) > 0) return [0, 0, 0, 0];
+  if (sdSuperellipse(x, y, CENTER, CENTER, 504) > 0) return [0, 0, 0, 0]; // outside the tile
   // diagonal gradient, light at the top-left
-  const t = clamp((x - 512 + (y - 512)) / 2048 + 0.5, 0, 1);
+  const t = clamp((x - CENTER + (y - CENTER)) / (2 * SCENE) + 0.5, 0, 1);
   let color = mix(EMERALD_LIGHT, EMERALD_DEEP, t);
   // soft highlight top-left
-  const hl = sdCircle(x, y, 380, 230, 540);
-  if (hl < 0) color = mix(color, WHITE, 0.1 * Math.min(1, -hl / 300));
-  let d = Infinity;
-  for (const [ax, ay, bx, by, r] of ROW) d = Math.min(d, sdSegment(x, y, ax, ay, bx, by, r));
-  if (d < 0) color = WHITE;
+  const highlight = sdCircle(x, y, 380, 230, 540);
+  if (highlight < 0) color = mix(color, WHITE, 0.1 * Math.min(1, -highlight / 300));
+  let mark = Infinity;
+  for (const [ax, ay, bx, by, r] of ROWS) mark = Math.min(mark, sdSegment(x, y, ax, ay, bx, by, r));
+  if (mark < 0) color = WHITE;
   return [Math.round(color[0]), Math.round(color[1]), Math.round(color[2]), 255];
 }
 

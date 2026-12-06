@@ -1,11 +1,12 @@
-# Taskbud
+# <img src="public/app-icon.png" width="40" height="40" alt=""> Taskbud
 
 Fast, keyboard-first hierarchical todo app for Windows (Tauri 2 + React + Rust).
 Capture a thought in a hotkey, let AI split it into subtasks, and work with it in
 **List**, **Board** (kanban) or **Timeline** (Gantt) views — all projections of one tree.
 
 > UI inspiration: Notion's calm inline-editing list and Asana's status circles,
-> detail panel and board/timeline. Brand: emerald.
+> detail panel and board/timeline. Brand: emerald. The icon is the outliner itself —
+> a task row with two rows nested under it — drawn in code by `scripts/make-icon.mjs`.
 
 ## Features (MVP)
 
@@ -28,7 +29,7 @@ Capture a thought in a hotkey, let AI split it into subtasks, and work with it i
 
 | Layer | Choice |
 |---|---|
-| Shell | Tauri 2 (WebView2 on Windows) — ~5 MB app, fast cold start, tray + global hotkey + single-instance |
+| Shell | Tauri 2 (WebView2 on Windows) — ~8 MB exe (under 4 MB download), fast cold start, tray + global hotkey + single-instance |
 | Backend | Rust: `rusqlite` (bundled SQLite, WAL, FTS5), `ureq` (pure-Rust TLS) for LLM calls, `keyring` for the OS keychain |
 | Frontend | React 19 + TypeScript (strict), Vite 8, Tailwind CSS v4, Radix primitives, dnd-kit, @tanstack/react-virtual, Zustand, date-fns, sonner |
 | Quality | `cargo test` (core: ordering / db / LLM parsing), `node --test` (ordering parity + NL parser), `tsc --noEmit`, Biome |
@@ -43,6 +44,7 @@ core/                 taskbud-core — platform-independent domain crate (no Tau
   src/settings.rs     settings.json (non-secret)
   src/secret.rs       API keys in the OS keychain
 src-tauri/            Tauri shell: windows, tray, hotkey, typed IPC commands
+scripts/make-icon.mjs  the app icon drawn in code (an SDF scene, zero dependencies); `npm run icon` renders it and derives every size in src-tauri/icons/ from it
 src/                  React app
   lib/ordering.ts     TS port of ordering.rs (optimistic inserts), shares test vectors with Rust
   lib/nl.ts           natural-language parser for quick capture
@@ -96,7 +98,7 @@ Options — `-Version X.Y.Z`, `-DownloadUrl <https url>`, `-InstallDir <dir>`, `
 
 ## From source
 
-Prerequisites: Windows 10/11, [Rust](https://rustup.rs) (MSVC toolchain), Node 20+, WebView2 Runtime (preinstalled on Windows 11; the installer bootstraps it otherwise).
+Prerequisites: Windows 10/11, [Rust](https://rustup.rs) (MSVC toolchain), Node 22.12+ (CI uses 24), WebView2 Runtime (preinstalled on Windows 11; the installer bootstraps it otherwise).
 
 ```bash
 npm install
@@ -104,6 +106,8 @@ npm run tauri dev      # Vite + cargo, hot reload
 ```
 
 Scripts: `npm run build` (typecheck + bundle), `npm test` (TS unit tests), `npm run lint`, `cargo test -p taskbud-core` (Rust unit tests), `npm run icon` (regenerate the app icons and the in-app `public/app-icon.png`).
+
+Working on the code with an AI agent? [`AGENTS.md`](AGENTS.md) has the commands, conventions and release checklist.
 
 ### Releases
 
@@ -126,6 +130,7 @@ Windows Credential Manager under the service `Taskbud` (`taskbud.exe --forget-ke
 | Where | Keys | Action |
 |---|---|---|
 | Anywhere | `Alt+Q` | Quick capture (global, configurable in Settings) |
+| Anywhere | `Ctrl+N` | Quick capture (inside the app) |
 | Anywhere | `Ctrl+K` | Search & command palette |
 | Anywhere | `Ctrl+1/2/3` | List / Board / Timeline |
 | Anywhere | `Ctrl+B` · `Ctrl+,` · `Ctrl+/` | Sidebar · Settings · Help |
