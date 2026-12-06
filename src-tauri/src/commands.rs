@@ -11,10 +11,11 @@ use taskbud_core::{
     models::*,
     secret,
     settings::Settings,
+    update::UpdateView,
     CoreError,
 };
 
-use crate::AppState;
+use crate::{update, AppState};
 
 /// Run a blocking call on the thread pool and flatten the join result.
 async fn blocking<T: Send + 'static>(
@@ -218,4 +219,29 @@ pub async fn ai_breakdown(
         client.breakdown(&text, context.as_deref())
     }))
     .await
+}
+
+// ---------------------------------------------------------------- updates
+
+#[tauri::command]
+pub async fn get_update_state(state: State<'_, AppState>) -> Result<UpdateView, CoreError> {
+    Ok(taskbud_core::update::view(&state.update_state()))
+}
+
+/// The settings dialog's "Check for updates": the answer arrives through the
+/// `taskbud:update` event.
+#[tauri::command]
+pub async fn check_for_updates(app: AppHandle) {
+    update::check_in_background(&app);
+}
+
+/// The settings dialog's "Install update vX": runs the official installer,
+/// which stops and relaunches this process.
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Result<(), CoreError> {
+    tauri::async_runtime::spawn_blocking(move || update::install_in_background(&app))
+        .await
+        .map_err(|e| {
+            CoreError::Update(format!("starting the update installer did not finish: {e}"))
+        })?
 }

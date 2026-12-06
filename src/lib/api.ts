@@ -10,6 +10,7 @@ import type {
   Task,
   TaskResult,
   UpdateTaskInput,
+  UpdateView,
 } from "./types";
 import { errorMessage } from "./utils.ts";
 
@@ -41,6 +42,12 @@ export const api = {
   testLlm: (config?: LlmConfig, apiKey?: string) => call<string>("test_llm", { config, apiKey }),
   aiBreakdown: (text: string, context?: string | null) =>
     call<AiBreakdown>("ai_breakdown", { text, context }),
+
+  getUpdateState: () => call<UpdateView>("get_update_state"),
+  /** Resolves once the check is spawned; the result arrives as `taskbud:update`. */
+  checkForUpdates: () => call<void>("check_for_updates"),
+  /** Runs the official installer, which stops and relaunches Taskbud. */
+  installUpdate: () => call<void>("install_update"),
 };
 
 export type { KeyUpdate };

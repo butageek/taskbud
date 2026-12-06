@@ -10,6 +10,7 @@ pub mod models;
 pub mod ordering;
 pub mod secret;
 pub mod settings;
+pub mod update;
 
 pub use error::{CoreError, Result};
 

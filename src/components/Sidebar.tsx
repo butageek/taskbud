@@ -17,6 +17,7 @@ import { FILTER_LABEL, type FilterId } from "../lib/types";
 import { cn } from "../lib/utils";
 import { useTasks } from "../store/tasks";
 import { useUi } from "../store/ui";
+import { updateNeedsAttention, useUpdate } from "../store/update";
 import { Tooltip } from "./ui/tooltip";
 
 const FILTERS: { id: FilterId; icon: typeof Inbox }[] = [
@@ -66,6 +67,7 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const setPrefs = useUi((s) => s.setPrefs);
   const filter = useUi((s) => s.filter);
   const hotkey = useUi((s) => s.hotkey);
+  const updatePending = useUpdate((s) => updateNeedsAttention(s.view));
   const counts = useFilterCounts();
 
   if (collapsed) {
@@ -153,6 +155,9 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
         >
           <Settings className="size-4 text-muted" strokeWidth={1.75} />
           Settings
+          {updatePending ? (
+            <span className="ml-auto size-1.5 shrink-0 rounded-full bg-accent" title="Update available" />
+          ) : null}
         </button>
       </div>
     </aside>

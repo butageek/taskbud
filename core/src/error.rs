@@ -18,6 +18,8 @@ pub enum CoreError {
     Llm(String),
     #[error("credential store: {0}")]
     Keyring(String),
+    #[error("update: {0}")]
+    Update(String),
     #[error("database mutex poisoned")]
     Poisoned,
 }

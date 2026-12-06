@@ -44,8 +44,8 @@ Everything below runs in WSL. CI runs the same things — run them before pushin
 ## Where things live
 
 ```
-core/        taskbud-core — the domain: models, SQLite (WAL, FTS5), fractional ordering, LLM clients, settings, keychain
-src-tauri/   the shell: window, tray, global hotkey, single instance, typed IPC commands (commands.rs)
+core/        taskbud-core — the domain: models, SQLite (WAL, FTS5), fractional ordering, LLM clients, settings, keychain, the updater's pure logic (update.rs)
+src-tauri/   the shell: window, tray, global hotkey, single instance, typed IPC commands (commands.rs), the updater's threads/installer (update.rs)
 src/         React app: lib/ (ordering port, NL parser), store/ (Zustand, optimistic mutations), views/, components/
 scripts/     make-icon.mjs — the app icon drawn in code (zero dependencies, by design)
 tools/       install.ps1 / uninstall.ps1 (irm | iex, must stay self-contained), package.py, check_dll_imports.py + tests
@@ -81,6 +81,28 @@ architecture; read those before changing `core/src/ordering.rs`, `src/lib/orderi
   `settings.json`, logs, or the repository.
 - **Permissions.** The webview gets nothing by default: anything a plugin or window call needs
   must be listed in `src-tauri/capabilities/default.json`.
+
+## Updates
+
+Same pattern as pound and maxtokens: **the portable exe is the install unit and the official
+installer is the upgrader**; the app's "Install update" only runs `tools/install.ps1`.
+
+- `core/src/update.rs` is the pure half — `releases/latest` tag parsing, the strict
+  `major.minor.patch` compare, the states and the strings the settings dialog shows. It is the
+  half `cargo test -p taskbud-core` covers (CI runs that on Linux); the one network call is never
+  exercised by a test. `src-tauri/src/update.rs` is the shell half: the startup check thread
+  (3 s after the tray is up), the `taskbud:update` event, and spawning the installer.
+- A check is a GET of `api.github.com/repos/butageek/taskbud/releases/latest` with
+  `User-Agent: taskbud/<version>`. Only a strict three-part numeric tag newer than the running
+  version is offered; garbage and prereleases are "not newer", so a bad tag is never installed.
+- Installing spawns PowerShell (hidden, absolute path, `pwsh` then Windows PowerShell 5.1) which
+  downloads `tools/install.ps1` to TEMP and runs it as a file — `irm | iex` cannot carry a
+  `param()` block on 5.1. The installer quits this process at its replace step
+  (`taskbud.exe --quit`, see the script) and relaunches it. If the installer exits while the app
+  is still alive it gave up; the state becomes `install_failed` and the dialog points at
+  `%LOCALAPPDATA%\Taskbud\update.log` (stdout+stderr appended there).
+- `releases/latest` must always point at the newest **stable** release: the checker trusts it.
+  Re-pushing a tag replaces that release, so the idempotent release.yml stays correct.
 
 ## Releasing
 

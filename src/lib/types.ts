@@ -128,6 +128,32 @@ export interface ApiKeyStatus {
   isLocal: boolean;
 }
 
+/** Where the in-app updater stands (`taskbud-core`'s `update.rs`). */
+export type UpdateStatus =
+  | "unknown"
+  | "checking"
+  | "up_to_date"
+  | "available"
+  | "failed"
+  | "installing"
+  | "install_failed";
+
+export interface UpdateAction {
+  /** Button label, e.g. “Install update v0.3.0”. */
+  label: string;
+  enabled: boolean;
+}
+
+export interface UpdateView {
+  state: UpdateStatus;
+  /** The version one can install (or tried to), `v` stripped. */
+  version: string | null;
+  current: string;
+  /** One-line status for the settings dialog. */
+  status: string | null;
+  install: UpdateAction | null;
+}
+
 /** Flattened row used by the List and Timeline views. */
 export interface TreeRow {
   task: Task;

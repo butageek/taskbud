@@ -3,10 +3,13 @@
 
 mod commands;
 mod tray;
+mod update;
 
 use std::{path::PathBuf, sync::Mutex};
 
-use taskbud_core::{db::Db, llm::LlmClient, secret, settings::Settings, CoreError};
+use taskbud_core::{
+    db::Db, llm::LlmClient, secret, settings::Settings, update::UpdateState, CoreError,
+};
 use tauri::{webview::PageLoadEvent, AppHandle, Emitter, Manager, RunEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -14,11 +17,23 @@ pub struct AppState {
     pub db: Db,
     pub settings_path: PathBuf,
     pub settings: Mutex<Settings>,
+    /// The last known updater state (`update.rs` owns the transitions).
+    pub update: Mutex<UpdateState>,
 }
 
 impl AppState {
     pub fn settings(&self) -> Settings {
         self.settings.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    pub fn update_state(&self) -> UpdateState {
+        self.update.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    pub fn set_update_state(&self, state: UpdateState) {
+        if let Ok(mut slot) = self.update.lock() {
+            *slot = state;
+        }
     }
 
     /// Build an LLM client from the saved provider config + keychain key.
@@ -160,6 +175,9 @@ pub fn run() {
             commands::clear_api_key,
             commands::test_llm,
             commands::ai_breakdown,
+            commands::get_update_state,
+            commands::check_for_updates,
+            commands::install_update,
         ])
         .setup(move |app| {
             // If `--quit` reached `setup`, no primary instance was running
@@ -182,9 +200,11 @@ pub fn run() {
                 db,
                 settings_path: dir.join("settings.json"),
                 settings: Mutex::new(settings),
+                update: Mutex::new(UpdateState::default()),
             });
             tray::setup(app.handle(), &hotkey)?;
             register_hotkey(app.handle())?;
+            update::startup_check(app.handle());
             Ok(())
         })
         .on_page_load(|webview, payload| {

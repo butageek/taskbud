@@ -1,9 +1,10 @@
-import { Check, KeyRound, Loader2, Plug } from "lucide-react";
+import { Check, Download, KeyRound, Loader2, Plug, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import type { ApiKeyStatus, LlmConfig, Settings, Theme } from "../lib/types";
 import { cn } from "../lib/utils";
 import { useUi } from "../store/ui";
+import { useUpdate } from "../store/update";
 import { toast } from "./Toaster";
 import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "./ui/dialog";
@@ -31,11 +32,14 @@ export function SettingsDialog() {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const update = useUpdate((s) => s.view);
+  const [updateBusy, setUpdateBusy] = useState<"check" | "install" | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setApiKey("");
     setTestResult(null);
+    useUpdate.getState().load();
     Promise.all([api.getSettings(), api.llmPresets(), api.apiKeyStatus()])
       .then(([s, p, k]) => {
         savedRef.current = s;
@@ -112,6 +116,30 @@ export function SettingsDialog() {
       toast("API key removed");
     } catch (e) {
       toast.error("Couldn't remove API key", { description: String(e) });
+    }
+  };
+
+  const checkUpdates = async () => {
+    setUpdateBusy("check");
+    try {
+      await api.checkForUpdates();
+    } catch (e) {
+      toast.error("Couldn't check for updates", { description: String(e) });
+    } finally {
+      setUpdateBusy(null);
+    }
+  };
+
+  const installUpdate = async () => {
+    setUpdateBusy("install");
+    try {
+      // The installer stops Taskbud at its replace step; the event stream
+      // reports "installing" in the meantime.
+      await api.installUpdate();
+    } catch (e) {
+      toast.error("Couldn't start the update", { description: String(e) });
+    } finally {
+      setUpdateBusy(null);
     }
   };
 
@@ -277,6 +305,52 @@ export function SettingsDialog() {
                 <span>{testResult.msg}</span>
               </div>
             ) : null}
+          </section>
+
+          <section>
+            <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted">Updates</h3>
+            <div className="rounded-lg border border-line px-3 py-2.5">
+              <div className="flex items-baseline gap-2">
+                <span className="shrink-0 text-[12.5px] font-medium text-ink">
+                  Taskbud v{update?.current ?? "…"}
+                </span>
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate text-[11.5px]",
+                    update?.state === "install_failed" ? "text-danger" : "text-muted",
+                  )}
+                  title={update?.status ?? undefined}
+                >
+                  {update?.status ?? "Check GitHub for a newer release."}
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+                {update?.install ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    className="h-7"
+                    onClick={() => void installUpdate()}
+                    disabled={!update.install.enabled || updateBusy !== null}
+                  >
+                    {update.state === "installing" ? <Loader2 className="animate-spin" /> : <Download />}
+                    {update.install.label}
+                  </Button>
+                ) : null}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7"
+                  onClick={() => void checkUpdates()}
+                  disabled={
+                    update?.state === "checking" || update?.state === "installing" || updateBusy !== null
+                  }
+                >
+                  {update?.state === "checking" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                  {update?.state === "checking" ? "Checking…" : "Check for updates"}
+                </Button>
+              </div>
+            </div>
           </section>
 
           <section>

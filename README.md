@@ -23,6 +23,8 @@ Capture a thought in a hotkey, let AI split it into subtasks, and work with it i
   drag a bar to move it or drag its ends to resize.
 - **Detail panel** — status, priority, due/start date, estimate, notes, subtasks, breadcrumbs.
 - **Search** — SQLite FTS5 (porter + unicode), prefix queries, `Ctrl+K` command palette.
+- **Updates** — checks GitHub Releases after launch; *Install update* runs the official installer
+  in place, then Taskbud restarts. Nothing installs without a click.
 - Filters (Today / Upcoming / In progress / Completed / No date), light/dark/system theme, tray,
   close-to-tray, single instance, window state persistence.
 
@@ -42,9 +44,10 @@ core/                 taskbud-core — platform-independent domain crate (no Tau
   src/ordering.rs     fractional ordering keys (LexoRank-style) + rebalancing
   src/db.rs           SQLite schema, FTS5 triggers, CRUD, move/cycle checks, auto-rebalance
   src/llm.rs          OpenAI-compatible + Anthropic clients, tolerant JSON parsing
+  src/update.rs       update check: release-tag parsing, version compare, states (pure, unit-tested)
   src/settings.rs     settings.json (non-secret)
   src/secret.rs       API keys in the OS keychain
-src-tauri/            Tauri shell: windows, tray, hotkey, typed IPC commands
+src-tauri/            Tauri shell: windows, tray, hotkey, typed IPC commands, updater (threads + installer)
 scripts/make-icon.mjs  the app icon drawn in code (an SDF scene, zero dependencies); `npm run icon` renders it and derives every size in src-tauri/icons/ from it
 src/                  React app
   lib/ordering.ts     TS port of ordering.rs (optimistic inserts), shares test vectors with Rust
@@ -77,7 +80,12 @@ irm https://raw.githubusercontent.com/butageek/taskbud/main/tools/install.ps1 | 
 
 Downloads the latest release, verifies its SHA-256 against `SHA256SUMS.txt`, installs to `%LOCALAPPDATA%\Taskbud`, adds a Start Menu shortcut and starts Taskbud — it appears in the tray and the window opens. Nothing is written outside your profile.
 
-**Upgrade: the same command.** It replaces the exe in place, closing the running Taskbud first (gracefully, so the tray icon goes with it). Your tasks and settings are untouched.
+**Upgrade: the same command, or Settings → Updates.** Taskbud checks GitHub Releases after launch;
+the *Install update* button runs this same installer, which replaces the exe in place, closes the
+running Taskbud first (gracefully, so the tray icon goes with it) and relaunches it. Your tasks and
+settings are untouched. Running the command above by hand works too — it is the same script.
+Installer output from an in-app update is appended to `%LOCALAPPDATA%\Taskbud\update.log` if
+something goes wrong.
 
 **Uninstall:**
 
