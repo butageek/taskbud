@@ -122,7 +122,7 @@ export function TimelineView() {
               onClick={() => setPrefs({ ganttZoom: z })}
               className={cn(
                 "focus-ring h-6 rounded px-2 text-[11.5px] font-medium",
-                zoom === z ? "bg-bg text-ink shadow-sm" : "text-ink-2 hover:text-ink",
+                zoom === z ? "bg-raised text-ink shadow-sm" : "text-ink-2 hover:text-ink",
               )}
             >
               {ZOOM[z].label}

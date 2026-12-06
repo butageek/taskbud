@@ -1,5 +1,5 @@
 import { Check, KeyRound, Loader2, Plug } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import type { ApiKeyStatus, LlmConfig, Settings, Theme } from "../lib/types";
 import { cn } from "../lib/utils";
@@ -22,6 +22,9 @@ export function SettingsDialog() {
   const setOpen = (v: boolean) => useUi.setState({ settingsOpen: v });
 
   const [settings, setSettings] = useState<Settings | null>(null);
+  // Last settings known to be on disk, so a theme click can persist only the
+  // theme without committing half-edited LLM/hotkey fields.
+  const savedRef = useRef<Settings | null>(null);
   const [presets, setPresets] = useState<LlmConfig[]>([]);
   const [keyStatus, setKeyStatus] = useState<ApiKeyStatus | null>(null);
   const [apiKey, setApiKey] = useState("");
@@ -35,6 +38,7 @@ export function SettingsDialog() {
     setTestResult(null);
     Promise.all([api.getSettings(), api.llmPresets(), api.apiKeyStatus()])
       .then(([s, p, k]) => {
+        savedRef.current = s;
         setSettings(s);
         setPresets(p);
         setKeyStatus(k);
@@ -43,6 +47,26 @@ export function SettingsDialog() {
   }, [open]);
 
   const patch = (p: Partial<Settings>) => setSettings((s) => (s ? { ...s, ...p } : s));
+
+  // Appearance changes apply immediately: waiting for Save reads as "the theme
+  // setting does nothing", and the boot script needs the value in localStorage
+  // before the window is revealed. Other sections still wait for Save.
+  const chooseTheme = (theme: Theme) => {
+    if (!settings || settings.theme === theme) return;
+    const base = savedRef.current ?? settings;
+    patch({ theme });
+    useUi.getState().setPrefs({ theme });
+    void api
+      .saveSettings({ ...base, theme })
+      .then((saved) => {
+        savedRef.current = saved;
+      })
+      .catch((e) => {
+        patch({ theme: base.theme });
+        useUi.getState().setPrefs({ theme: base.theme });
+        toast.error("Couldn't save the theme", { description: String(e) });
+      });
+  };
   const patchLlm = (p: Partial<LlmConfig>) => setSettings((s) => (s ? { ...s, llm: { ...s.llm, ...p } } : s));
   const isLocal = settings?.llm.baseUrl
     ? /^https?:\/\/(?:[^/@]+@)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(
@@ -96,6 +120,7 @@ export function SettingsDialog() {
     setSaving(true);
     try {
       const saved = await api.saveSettings(settings);
+      savedRef.current = saved;
       if (apiKey.trim()) await api.setApiKey(apiKey.trim(), saved.llm.provider);
       setSettings(saved);
       useUi.getState().setPrefs({ theme: saved.theme });
@@ -126,10 +151,10 @@ export function SettingsDialog() {
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => patch({ theme: t.id })}
+                    onClick={() => chooseTheme(t.id)}
                     className={cn(
                       "focus-ring h-7 rounded-md px-3 text-[12.5px] font-medium",
-                      settings?.theme === t.id ? "bg-bg text-ink shadow-sm" : "text-ink-2 hover:text-ink",
+                      settings?.theme === t.id ? "bg-raised text-ink shadow-sm" : "text-ink-2 hover:text-ink",
                     )}
                   >
                     {t.label}

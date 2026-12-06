@@ -42,7 +42,7 @@ export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {
                 onClick={() => setPrefs({ view: id })}
                 className={cn(
                   "focus-ring flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium transition-colors",
-                  active ? "bg-bg text-ink shadow-sm" : "text-ink-2 hover:text-ink",
+                  active ? "bg-raised text-ink shadow-sm" : "text-ink-2 hover:text-ink",
                 )}
               >
                 <Icon className="size-3.5" strokeWidth={1.75} />

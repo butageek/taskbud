@@ -142,6 +142,9 @@ export function applyTheme(theme: Theme): () => void {
   const mq = window.matchMedia("(prefers-color-scheme: dark)");
   const apply = () => {
     const dark = theme === "dark" || (theme === "system" && mq.matches);
+    // DOM-only on purpose: Window.setTheme() also flips WebView2's
+    // prefers-color-scheme, and "system" would then resolve to the last forced
+    // theme instead of the OS one.
     root.classList.toggle("dark", dark);
   };
   apply();

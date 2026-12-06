@@ -7,6 +7,7 @@
   --bg-sidebar: #f7f7f5;
   --bg-hover: #f1f1ef;
   --bg-active: #e9e9e7;
+  --bg-raised: #ffffff;
   --bg-input: #ffffff;
   --bg-muted: #f2f2f0;
   --line: #e7e7e4;
@@ -38,6 +39,7 @@
   --bg-sidebar: #202020;
   --bg-hover: #252525;
   --bg-active: #2c2c2c;
+  --bg-raised: #303030;
   --bg-input: #252525;
   --bg-muted: #252525;
   --line: #2e2e2e;
@@ -69,6 +71,9 @@
   --color-sidebar: var(--bg-sidebar);
   --color-hover: var(--bg-hover);
   --color-active: var(--bg-active);
+  /* "Lifted" surface for selected segments: lighter than muted-bg in both
+     themes, so a selected pill reads as raised instead of a hole. */
+  --color-raised: var(--bg-raised);
   --color-input: var(--bg-input);
   --color-muted-bg: var(--bg-muted);
   --color-line: var(--line);
