@@ -7,7 +7,7 @@ mod tray;
 use std::{path::PathBuf, sync::Mutex};
 
 use taskbud_core::{db::Db, llm::LlmClient, secret, settings::Settings, CoreError};
-use tauri::{AppHandle, Emitter, Manager, RunEvent};
+use tauri::{webview::PageLoadEvent, AppHandle, Emitter, Manager, RunEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 pub struct AppState {
@@ -24,7 +24,13 @@ impl AppState {
     /// Build an LLM client from the saved provider config + keychain key.
     pub fn llm_client(&self) -> Result<LlmClient, CoreError> {
         let cfg = self.settings().llm;
-        let key = secret::get_api_key(&cfg.provider)?.unwrap_or_default();
+        // Never forward a saved cloud API key (e.g. OpenAI) to a local server
+        // preset like Ollama/LM Studio that shares `provider = "openai"`.
+        let key = if cfg.is_local() {
+            String::new()
+        } else {
+            secret::get_api_key(&cfg.provider)?.unwrap_or_default()
+        };
         Ok(LlmClient::new(cfg, key))
     }
 }
@@ -69,11 +75,15 @@ pub fn forget_keys() -> usize {
 /// clean stop — the tray's own Quit, icon removed, no ghost left behind.
 fn second_launch(app: &AppHandle, args: &[String]) {
     trace(format!("second_launch args={args:?}"));
-    if args.iter().any(|a| a == "--quit") {
-        quit(app, "--quit");
-    } else if args.iter().any(|a| a == "--forget-keys") {
+    let do_forget = args.iter().any(|a| a == "--forget-keys");
+    let do_quit = args.iter().any(|a| a == "--quit");
+    if do_forget {
         forget_keys();
-    } else {
+    }
+    if do_quit {
+        quit(app, "--quit");
+    }
+    if !do_forget && !do_quit {
         show_main(app);
     }
 }
@@ -151,10 +161,21 @@ pub fn run() {
             commands::test_llm,
             commands::ai_breakdown,
         ])
-        .setup(|app| {
+        .setup(move |app| {
+            // If `--quit` reached `setup`, no primary instance was running
+            // (single-instance would have forwarded and exited before here).
+            // Exit immediately without opening the DB, tray, or window.
+            if args.iter().any(|a| a == "--quit") {
+                if args.iter().any(|a| a == "--forget-keys") {
+                    forget_keys();
+                }
+                quit(app.handle(), "--quit (no running instance)");
+                return Ok(());
+            }
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let settings = Settings::load(&dir.join("settings.json"))?;
+            let hotkey = settings.hotkey.clone();
             let db = Db::open(&dir.join("taskbud.db"))?;
             log::info!("data dir: {}", dir.display());
             app.manage(AppState {
@@ -162,12 +183,20 @@ pub fn run() {
                 settings_path: dir.join("settings.json"),
                 settings: Mutex::new(settings),
             });
-            tray::setup(app.handle())?;
+            tray::setup(app.handle(), &hotkey)?;
             register_hotkey(app.handle())?;
             Ok(())
         })
-        .on_page_load(|webview, _| {
+        .on_page_load(|webview, payload| {
             // Safety net in case the window was never shown (window-state plugin).
+            // Wait for Finished so dark mode paints before reveal, and skip if
+            // we are exiting early (e.g. `--quit` with no primary instance).
+            if payload.event() != PageLoadEvent::Finished {
+                return;
+            }
+            if webview.app_handle().try_state::<AppState>().is_none() {
+                return;
+            }
             let w = webview.window();
             if !w.is_visible().unwrap_or(true) {
                 let _ = w.show();
@@ -217,9 +246,16 @@ fn register_hotkey(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-pub fn reregister_hotkey(app: &AppHandle, accel: &str) -> Result<(), CoreError> {
+pub fn reregister_hotkey(app: &AppHandle, prev: &str, next: &str) -> Result<(), CoreError> {
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
-    gs.register(accel)
-        .map_err(|e| CoreError::Validation(format!("invalid shortcut {accel:?}: {e}")))
+    if let Err(e) = gs.register(next) {
+        if !prev.is_empty() {
+            let _ = gs.register(prev);
+        }
+        return Err(CoreError::Validation(format!(
+            "could not register shortcut {next:?}: {e}"
+        )));
+    }
+    Ok(())
 }

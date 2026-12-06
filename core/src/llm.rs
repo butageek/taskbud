@@ -76,8 +76,25 @@ impl LlmConfig {
     }
 
     pub fn is_local(&self) -> bool {
-        let b = self.base_url.as_str();
-        b.contains("localhost") || b.contains("127.0.0.1") || b.contains("0.0.0.0")
+        // Parse the authority segment (`scheme://[user@]host[:port]/...`) rather than
+        // doing a raw substring match so URLs like `https://evil.test/?localhost` don't
+        // match and IPv6 loopback (`[::1]`) does.
+        let rest = self
+            .base_url
+            .split_once("://")
+            .map(|(_, r)| r)
+            .unwrap_or(self.base_url.as_str());
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let host_port = authority.rsplit('@').next().unwrap_or("");
+        let host = if let Some(inner) = host_port.strip_prefix('[') {
+            inner.split(']').next().unwrap_or("")
+        } else {
+            host_port.split(':').next().unwrap_or("")
+        };
+        matches!(
+            host.to_ascii_lowercase().as_str(),
+            "localhost" | "127.0.0.1" | "0.0.0.0" | "::1"
+        )
     }
 }
 
@@ -108,9 +125,10 @@ impl LlmClient {
     }
 
     pub fn ping(&self) -> Result<String> {
-        let out = self.complete(
+        let out = self.complete_with_mode(
             "You are a connectivity check. Reply with exactly the word OK and nothing else.",
             "ping",
+            false,
         )?;
         Ok(out.trim().chars().take(80).collect())
     }
@@ -121,13 +139,18 @@ impl LlmClient {
             user.push_str("\n\nExisting tasks in the same list (avoid duplicating these):\n");
             user.push_str(ctx);
         }
-        let raw = self.complete(SYSTEM_BREAKDOWN, &user)?;
+        let raw = self.complete_with_mode(SYSTEM_BREAKDOWN, &user, true)?;
         parse_breakdown(&raw, text)
     }
 
     pub fn complete(&self, system: &str, user: &str) -> Result<String> {
+        self.complete_with_mode(system, user, true)
+    }
+
+    fn complete_with_mode(&self, system: &str, user: &str, json_mode: bool) -> Result<String> {
         match self.cfg.provider.as_str() {
             "anthropic" => self.anthropic(system, user),
+            _ if !json_mode => self.openai_compatible(system, user, false),
             _ => match self.openai_compatible(system, user, true) {
                 Err(CoreError::Llm(msg)) if msg.starts_with("HTTP 400") => {
                     log::info!("endpoint rejected JSON mode; retrying without response_format");
@@ -181,7 +204,6 @@ impl LlmClient {
             ("Content-Type", "application/json".into()),
             ("x-api-key", self.api_key.clone()),
             ("anthropic-version", "2023-06-01".into()),
-            ("anthropic-dangerous-direct-browser-access", "true".into()),
         ];
         let resp = self.send(&url, &headers, &body)?;
         let text = resp
@@ -272,13 +294,14 @@ pub fn parse_breakdown(raw: &str, fallback_title: &str) -> Result<AiBreakdown> {
         ))
     })?;
 
+    let fallback: String = fallback_title.trim().chars().take(200).collect();
     let title = ["title", "mainTask", "main_task", "task", "name"]
         .iter()
         .filter_map(|k| v.get(k).and_then(Value::as_str))
         .map(str::trim)
         .find(|t| !t.is_empty())
-        .unwrap_or(fallback_title)
-        .to_string();
+        .map(|t| t.chars().take(200).collect::<String>())
+        .unwrap_or(fallback);
 
     let items = ["subtasks", "sub_tasks", "tasks", "items", "steps"]
         .iter()
@@ -330,19 +353,31 @@ fn parse_subtask(item: &Value) -> Option<AiSubtask> {
 }
 
 fn parse_minutes(v: &Value) -> Option<i64> {
+    const MAX_MIN: i64 = 60 * 24;
     if let Some(n) = v.as_i64() {
-        return (n > 0).then_some(n.min(60 * 24));
+        return (n > 0).then_some(n.min(MAX_MIN));
     }
     if let Some(n) = v.as_f64() {
-        return (n > 0.0).then_some((n as i64).min(60 * 24));
+        if n.is_finite() && n > 0.0 {
+            let rounded = n.round() as i64;
+            return (rounded > 0).then_some(rounded.min(MAX_MIN));
+        }
+        return None;
     }
     if let Some(s) = v.as_str() {
-        let digits: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if let Ok(n) = digits.parse::<i64>() {
-            if n > 0 {
-                let lower = s.to_ascii_lowercase();
-                let mult = if lower.contains('h') { 60 } else { 1 };
-                return Some((n * mult).min(60 * 24));
+        let trimmed = s.trim();
+        let num_str: String = trimmed
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        if let Ok(n) = num_str.parse::<f64>() {
+            if n.is_finite() && n > 0.0 {
+                let lower = trimmed.to_ascii_lowercase();
+                let mult = if lower.contains('h') { 60.0 } else { 1.0 };
+                let mins = (n * mult).round();
+                if mins >= 1.0 {
+                    return Some((mins.min(MAX_MIN as f64)) as i64);
+                }
             }
         }
     }
@@ -394,5 +429,25 @@ mod tests {
         };
         c.normalize();
         assert_eq!(c.base_url, "http://localhost:1234/v1");
+    }
+
+    #[test]
+    fn is_local_parses_host_only() {
+        let cfg = |url: &str| LlmConfig {
+            base_url: url.into(),
+            ..LlmConfig::default()
+        };
+        assert!(cfg("http://localhost:11434/v1").is_local());
+        assert!(cfg("http://127.0.0.1:8080/v1").is_local());
+        assert!(cfg("http://[::1]:11434/v1").is_local());
+        assert!(!cfg("https://api.openai.com/v1").is_local());
+        assert!(!cfg("https://evil.example/v1?host=localhost").is_local());
+    }
+
+    #[test]
+    fn parse_minutes_handles_fractions_and_overflow() {
+        assert_eq!(parse_minutes(&json!("1.5h")), Some(90));
+        assert_eq!(parse_minutes(&json!(0.4)), None);
+        assert_eq!(parse_minutes(&json!("999999999999999999h")), Some(60 * 24));
     }
 }

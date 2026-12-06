@@ -99,16 +99,21 @@ pub async fn save_settings(
             settings.hotkey
         )));
     }
-    let previous = state.settings();
-    settings.save(&state.settings_path)?;
-    if let Ok(mut guard) = state.settings.lock() {
-        *guard = settings.clone();
+    // Hold the settings lock across hotkey re-registration and file persistence
+    // so concurrent saves cannot race on `settings.json.tmp` or leave memory
+    // out of sync with disk.
+    let mut guard = state.settings.lock().map_err(|_| CoreError::Poisoned)?;
+    let prev_hotkey = guard.hotkey.clone();
+    if prev_hotkey != settings.hotkey {
+        crate::reregister_hotkey(&app, &prev_hotkey, &settings.hotkey)?;
     }
-    if previous.hotkey != settings.hotkey {
-        if let Err(e) = crate::reregister_hotkey(&app, &settings.hotkey) {
-            log::warn!("{e}");
+    if let Err(e) = settings.save(&state.settings_path) {
+        if prev_hotkey != settings.hotkey {
+            let _ = crate::reregister_hotkey(&app, &settings.hotkey, &prev_hotkey);
         }
+        return Err(e);
     }
+    *guard = settings.clone();
     Ok(settings)
 }
 
@@ -122,9 +127,16 @@ pub struct ApiKeyStatus {
 }
 
 #[tauri::command]
-pub async fn api_key_status(state: State<'_, AppState>) -> Result<ApiKeyStatus, CoreError> {
-    let provider = state.settings().llm.provider.clone();
-    let is_local = state.settings().llm.is_local();
+pub async fn api_key_status(
+    state: State<'_, AppState>,
+    provider: Option<String>,
+) -> Result<ApiKeyStatus, CoreError> {
+    let saved_llm = state.settings().llm;
+    let provider = provider
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .unwrap_or(saved_llm.provider);
+    let is_local = saved_llm.is_local();
     let source = secret::api_key_source(&provider)?;
     Ok(ApiKeyStatus {
         configured: source != "none",
@@ -134,14 +146,27 @@ pub async fn api_key_status(state: State<'_, AppState>) -> Result<ApiKeyStatus, 
 }
 
 #[tauri::command]
-pub async fn set_api_key(state: State<'_, AppState>, key: String) -> Result<(), CoreError> {
-    let provider = state.settings().llm.provider.clone();
+pub async fn set_api_key(
+    state: State<'_, AppState>,
+    key: String,
+    provider: Option<String>,
+) -> Result<(), CoreError> {
+    let provider = provider
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| state.settings().llm.provider);
     secret::set_api_key(&provider, &key)
 }
 
 #[tauri::command]
-pub async fn clear_api_key(state: State<'_, AppState>) -> Result<(), CoreError> {
-    let provider = state.settings().llm.provider.clone();
+pub async fn clear_api_key(
+    state: State<'_, AppState>,
+    provider: Option<String>,
+) -> Result<(), CoreError> {
+    let provider = provider
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| state.settings().llm.provider);
     secret::delete_api_key(&provider)
 }
 
@@ -164,6 +189,7 @@ pub async fn test_llm(
     let cfg = config.unwrap_or(saved.llm);
     let key = match api_key.filter(|k| !k.trim().is_empty()) {
         Some(k) => k,
+        None if cfg.is_local() => String::new(),
         None => secret::get_api_key(&cfg.provider)?.unwrap_or_default(),
     };
     if cfg.model.trim().is_empty() {

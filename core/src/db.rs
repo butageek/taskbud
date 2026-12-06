@@ -23,6 +23,7 @@ use crate::{
 };
 
 const COLS: &str = "id, parent_id, title, notes, status, priority, due_date, start_date, estimate_minutes, order_key, created_at, updated_at, completed_at";
+const T_COLS: &str = "t.id, t.parent_id, t.title, t.notes, t.status, t.priority, t.due_date, t.start_date, t.estimate_minutes, t.order_key, t.created_at, t.updated_at, t.completed_at";
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS tasks (
@@ -148,9 +149,11 @@ impl Db {
                 .map(|term| format!("\"{}\"*", term.replace('"', "\"\"")))
                 .collect::<Vec<_>>()
                 .join(" ");
+            // JOIN (not `rowid IN (SELECT ... ORDER BY rank)`) so SQLite preserves
+            // FTS5 relevance ordering before applying LIMIT.
             let sql = format!(
-                "SELECT {COLS} FROM tasks WHERE archived = 0 AND rowid IN \
-                 (SELECT rowid FROM tasks_fts WHERE tasks_fts MATCH ?1 ORDER BY rank) LIMIT ?2"
+                "SELECT {T_COLS} FROM tasks t JOIN tasks_fts ON tasks_fts.rowid = t.rowid \
+                 WHERE t.archived = 0 AND tasks_fts MATCH ?1 ORDER BY tasks_fts.rank LIMIT ?2"
             );
             if let Ok(mut stmt) = conn.prepare_cached(&sql) {
                 if let Ok(rows) = stmt.query_map(params![expr, limit as i64], row_to_task) {
@@ -265,8 +268,13 @@ impl Db {
             task.notes = n.unwrap_or_default();
         }
         if let Some(s) = input.status {
-            task.status = s.unwrap_or_default();
-            task.completed_at = (task.status == Status::Done).then(|| now.clone());
+            let next_status = s.unwrap_or_default();
+            if next_status != task.status {
+                task.completed_at = (next_status == Status::Done).then(|| now.clone());
+            } else if next_status == Status::Done && task.completed_at.is_none() {
+                task.completed_at = Some(now.clone());
+            }
+            task.status = next_status;
         }
         if let Some(p) = input.priority {
             task.priority = validate_priority(p.unwrap_or(0))?;
@@ -350,8 +358,11 @@ impl Db {
 
     /// Renumber a sibling list evenly (maintenance; also triggered automatically).
     pub fn rebalance(&self, parent_id: Option<&str>) -> Result<Vec<KeyUpdate>> {
-        let conn = self.lock()?;
-        rebalance(&conn, parent_id)
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        let updates = rebalance(&tx, parent_id)?;
+        tx.commit()?;
+        Ok(updates)
     }
 }
 
@@ -432,7 +443,7 @@ fn validate_date(d: Option<String>) -> Result<Option<String>> {
                 return Ok(None);
             }
             NaiveDate::parse_from_str(s, "%Y-%m-%d")
-                .map(|_| Some(s.to_string()))
+                .map(|d| Some(d.format("%Y-%m-%d").to_string()))
                 .map_err(|_| {
                     CoreError::Validation(format!("invalid date {s:?}, expected YYYY-MM-DD"))
                 })
@@ -480,6 +491,11 @@ fn is_descendant(conn: &Connection, ancestor: &str, candidate: &str) -> Result<b
 }
 
 /// Lower/upper bound keys for a slot inside `sib` (already sorted, excluding `exclude`).
+///
+/// Mirrors `neighbours()` in `src/store/tasks.ts`: when only one anchor (`before_id` or
+/// `after_id`) is supplied, the opposite bound is the adjacent sibling in `sib`, not the
+/// open end of the list — otherwise inserting "before B" would jump to index 0, and
+/// inserting "after A" would compute `ceiling(A.key)` and collide with the next sibling.
 fn bounds(
     sib: &[(String, String)],
     exclude: Option<&str>,
@@ -490,28 +506,30 @@ fn bounds(
         .iter()
         .filter(|(id, _)| Some(id.as_str()) != exclude)
         .collect();
-    let key_of = |id: &str| {
-        filtered
-            .iter()
-            .find(|(sid, _)| sid == id)
-            .map(|(_, k)| k.clone())
-    };
-    let mut after = after_id.and_then(&key_of);
-    let before = before_id.and_then(key_of);
-    if let (Some(a), Some(b)) = (&after, &before) {
-        if a.as_bytes() >= b.as_bytes() {
-            after = None;
+    let idx_of = |id: &str| filtered.iter().position(|(sid, _)| sid == id);
+    let ai = after_id.and_then(idx_of);
+    let bi = before_id.and_then(idx_of);
+    if let (Some(a), Some(b)) = (ai, bi) {
+        if a < b {
+            return (Some(filtered[a].1.clone()), Some(filtered[b].1.clone()));
         }
     }
-    if after.is_none() && before.is_none() {
-        after = filtered.last().map(|(_, k)| k.clone());
+    if let Some(b) = bi {
+        let prev = b.checked_sub(1).map(|i| filtered[i].1.clone());
+        return (prev, Some(filtered[b].1.clone()));
     }
-    (after, before)
+    if let Some(a) = ai {
+        let next = filtered.get(a + 1).map(|(_, k)| k.clone());
+        return (Some(filtered[a].1.clone()), next);
+    }
+    let last = filtered.last().map(|(_, k)| k.clone());
+    (last, None)
 }
 
 /// Compute the ordering key for a slot, trusting a client key only when it is
-/// canonical and really falls between the neighbours. Rebalances the list when the
-/// key would get unreasonably long (happens after a few hundred appends/prepends).
+/// canonical, within `MAX_KEY_LEN`, and really falls between the neighbours.
+/// Rebalances the list when the key would get unreasonably long (happens after
+/// a few hundred appends/prepends).
 fn resolve_key(
     conn: &Connection,
     parent_id: Option<&str>,
@@ -524,7 +542,9 @@ fn resolve_key(
     let all = siblings(conn, parent_id)?;
     let (after, before) = bounds(&all, exclude, after_id, before_id);
     if let Some(k) = client_key {
-        if ordering::is_between(k, after.as_deref(), before.as_deref()) {
+        if k.len() <= ordering::MAX_KEY_LEN
+            && ordering::is_between(k, after.as_deref(), before.as_deref())
+        {
             return Ok(k.to_string());
         }
     }
@@ -772,5 +792,87 @@ mod tests {
         sorted.sort();
         sorted.dedup();
         assert_eq!(sorted.len(), keys.len());
+    }
+
+    #[test]
+    fn single_anchor_before_and_after_respect_neighbours() {
+        let db = Db::open_in_memory().unwrap();
+        let a = db.create_task(input("a")).unwrap().task;
+        let b = db.create_task(input("b")).unwrap().task;
+        let c = db.create_task(input("c")).unwrap().task;
+
+        // Only `before_id` on a middle sibling must land between `a` and `b`, not at index 0.
+        let before_b = db
+            .create_task(CreateTaskInput {
+                title: "before_b".into(),
+                before_id: Some(b.id.clone()),
+                ..Default::default()
+            })
+            .unwrap()
+            .task;
+        // Only `after_id` on a non-last sibling must land between `b` and `c` without colliding with `c`.
+        let after_b = db
+            .create_task(CreateTaskInput {
+                title: "after_b".into(),
+                after_id: Some(b.id.clone()),
+                ..Default::default()
+            })
+            .unwrap()
+            .task;
+        assert_ne!(after_b.order_key, c.order_key);
+        assert!(a.order_key < before_b.order_key && before_b.order_key < b.order_key);
+        assert!(b.order_key < after_b.order_key && after_b.order_key < c.order_key);
+
+        // Move `c` before `b` using only `before_id`: must land between `before_b` and `b`.
+        db.move_task(MoveTaskInput {
+            id: c.id.clone(),
+            new_parent_id: None,
+            before_id: Some(b.id.clone()),
+            after_id: None,
+        })
+        .unwrap();
+        let conn = db.lock().unwrap();
+        assert_eq!(titles(&conn, None), ["a", "before_b", "c", "b", "after_b"]);
+    }
+
+    #[test]
+    fn overlong_client_key_triggers_rebalance() {
+        let db = Db::open_in_memory().unwrap();
+        db.create_task(input("a")).unwrap();
+        let long_key = format!("V{}", "U".repeat(ordering::MAX_KEY_LEN + 2));
+        let res = db
+            .create_task(CreateTaskInput {
+                title: "b".into(),
+                order_key: Some(long_key),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(res.task.order_key.len() <= ordering::MAX_KEY_LEN);
+    }
+
+    #[test]
+    fn normalizes_dates_and_preserves_completed_at() {
+        let db = Db::open_in_memory().unwrap();
+        let a = db
+            .create_task(CreateTaskInput {
+                title: "a".into(),
+                due_date: Some("2026-1-5".into()),
+                status: Some(Status::Done),
+                ..Default::default()
+            })
+            .unwrap()
+            .task;
+        assert_eq!(a.due_date.as_deref(), Some("2026-01-05"));
+        let first_done = a.completed_at.clone().unwrap();
+        let same = db
+            .update_task(
+                &a.id,
+                UpdateTaskInput {
+                    status: Some(Some(Status::Done)),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(same.completed_at.as_deref(), Some(first_done.as_str()));
     }
 }

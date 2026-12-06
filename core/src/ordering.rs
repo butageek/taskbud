@@ -135,7 +135,7 @@ fn mid(a: Option<&[u8]>, b: Option<&[u8]>) -> Result<Vec<u8>, OrderError> {
     })
 }
 
-/// `true` when `a <= key < b` under the canonical ordering (open ends allowed).
+/// `true` when `a < key < b` under the canonical ordering (open ends allowed).
 pub fn is_between(key: &str, a: Option<&str>, b: Option<&str>) -> bool {
     is_valid(key)
         && a.map(|a| a.as_bytes() < key.as_bytes()).unwrap_or(true)
@@ -145,12 +145,15 @@ pub fn is_between(key: &str, a: Option<&str>, b: Option<&str>) -> bool {
 /// `n` evenly spaced canonical keys (used to rebalance a sibling list).
 pub fn evenly_spaced(n: usize) -> Vec<String> {
     let mut out = Vec::with_capacity(n);
+    if n == 0 {
+        return out;
+    }
+    let mut len = 1usize;
+    while 62usize.pow(len as u32) < 4 * n {
+        len += 1;
+    }
+    let space = 62usize.pow(len as u32);
     for i in 0..n {
-        let mut len = 1usize;
-        while 62usize.pow(len as u32) < 4 * n {
-            len += 1;
-        }
-        let space = 62usize.pow(len as u32);
         let mut value = ((2 * i + 1) * space) / (2 * n);
         loop {
             let mut digits = Vec::with_capacity(len);

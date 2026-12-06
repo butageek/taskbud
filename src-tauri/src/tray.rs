@@ -13,9 +13,11 @@ pub fn exists<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.tray_by_id("main").is_some()
 }
 
-pub fn setup(app: &AppHandle) -> tauri::Result<()> {
+pub fn setup(app: &AppHandle, hotkey: &str) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Open Taskbud", true, None::<&str>)?;
-    let capture = MenuItem::with_id(app, "capture", "Quick capture", true, Some("Alt+Q"))?;
+    let accel = (!hotkey.trim().is_empty()).then_some(hotkey);
+    let capture = MenuItem::with_id(app, "capture", "Quick capture", true, accel)
+        .or_else(|_| MenuItem::with_id(app, "capture", "Quick capture", true, None::<&str>))?;
     let quit = MenuItem::with_id(app, "quit", "Quit Taskbud", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&show, &capture, &sep, &quit])?;

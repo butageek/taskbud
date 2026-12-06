@@ -113,9 +113,11 @@ jobs:
           fi
           echo "Release notes: $BYTES bytes from the $TAG tag object"
 
-      - name: Unit-test the UI (ordering parity, NL parser, tree flattening)
+      - name: Test core and UI before building
         run: |
+          cargo test -p taskbud-core
           npm ci
+          npm run check
           npm test
 
       # The Tauri CLI, not a plain cargo build: it compiles the `tauri` crate
