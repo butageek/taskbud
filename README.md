@@ -15,8 +15,9 @@ Capture a thought in a hotkey, let AI split it into subtasks, and work with it i
 - **Hierarchical list** — virtualized (thousands of rows), inline editing, Enter/Shift+Enter to add
   siblings/subtasks, Tab/Shift+Tab to indent/outdent, drag handle to reorder or drop into a parent.
 - **Smart breakdown (AI)** — OpenAI, Anthropic, Ollama, LM Studio or any OpenAI-compatible endpoint.
-  The model drafts a main task + subtasks; you review, edit, deselect, then add. Keys live in the
-  OS keychain (Windows Credential Manager), never in the webview.
+  Open a task, hit *Break down with AI* next to its subtasks, and the model drafts them; you review,
+  edit, deselect, then add. Keys live in the OS keychain (Windows Credential Manager), never in the
+  webview.
 - **Board** — To do / In progress / Done columns with cross-column drag, subtask progress bars.
 - **Timeline** — day/week/month zoom, today marker, summary bars aggregated from subtasks,
   drag a bar to move it or drag its ends to resize.

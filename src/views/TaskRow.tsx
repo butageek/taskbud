@@ -1,13 +1,5 @@
 import type { DraggableSyntheticListeners } from "@dnd-kit/core";
-import {
-  ChevronDown,
-  ChevronRight,
-  GripVertical,
-  MoreHorizontal,
-  Plus,
-  Sparkles,
-  Trash2,
-} from "lucide-react";
+import { ChevronDown, ChevronRight, GripVertical, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { DateChip } from "../components/DateChip";
@@ -39,7 +31,6 @@ export interface RowActions {
   indent: (id: string) => void;
   outdent: (id: string) => void;
   remove: (id: string) => void;
-  breakdown: (id: string) => void;
   duplicate: (id: string) => void;
 }
 
@@ -305,10 +296,6 @@ export const TaskRow = ({
                 Outdent
               </DropdownItem>
               <DropdownSeparator />
-              <DropdownItem onSelect={() => actions.breakdown(task.id)}>
-                <Sparkles className="size-3.5" />
-                Break down with AI
-              </DropdownItem>
               <DropdownItem onSelect={() => actions.duplicate(task.id)}>Duplicate</DropdownItem>
               <DropdownSeparator />
               <DropdownItem danger onSelect={() => actions.remove(task.id)}>

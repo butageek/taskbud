@@ -1,12 +1,4 @@
-import {
-  CalendarRange,
-  KanbanSquare,
-  LayoutList,
-  Search,
-  Settings,
-  SlidersHorizontal,
-  Sparkles,
-} from "lucide-react";
+import { CalendarRange, KanbanSquare, LayoutList, Search, Settings, SlidersHorizontal } from "lucide-react";
 import { VIEW_LABEL, type ViewId } from "../lib/types";
 import { cn } from "../lib/utils";
 import { useUi } from "../store/ui";
@@ -73,17 +65,6 @@ export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {
         <Kbd>Ctrl</Kbd>
         <Kbd>K</Kbd>
       </button>
-
-      <Tooltip content="Break down a task with AI" side="bottom">
-        <button
-          type="button"
-          onClick={() => useUi.getState().openBreakdown(null, "")}
-          className="focus-ring flex size-8 items-center justify-center rounded-md text-ink-2 hover:bg-hover hover:text-ink"
-          aria-label="Break down with AI"
-        >
-          <Sparkles className="size-4" strokeWidth={1.75} />
-        </button>
-      </Tooltip>
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

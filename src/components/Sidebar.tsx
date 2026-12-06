@@ -154,15 +154,6 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
           <Settings className="size-4 text-muted" strokeWidth={1.75} />
           Settings
         </button>
-        <button
-          type="button"
-          onClick={() => useUi.setState({ breakdown: { parentId: null, text: "" } })}
-          className="focus-ring flex size-8 items-center justify-center rounded-md text-ink-2 hover:bg-hover hover:text-ink"
-          aria-label="Break down a task with AI"
-          title="Break down with AI"
-        >
-          <Sparkles className="size-4" strokeWidth={1.75} />
-        </button>
       </div>
     </aside>
   );

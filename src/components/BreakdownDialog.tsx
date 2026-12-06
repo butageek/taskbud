@@ -2,7 +2,7 @@ import { AlertCircle, ArrowRight, Loader2, Settings, Sparkles, Trash2 } from "lu
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { parseMinutes } from "../lib/dates";
-import type { AiBreakdown, Task } from "../lib/types";
+import type { AiBreakdown } from "../lib/types";
 import { cn } from "../lib/utils";
 import { revealTask } from "../store/navigation";
 import { useChildren, useTask } from "../store/selectors";
@@ -12,7 +12,7 @@ import { toast } from "./Toaster";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "./ui/dialog";
-import { Input, Textarea } from "./ui/input";
+import { Textarea } from "./ui/input";
 
 interface Item {
   title: string;
@@ -31,7 +31,6 @@ export function BreakdownDialog() {
   const select = useUi((s) => s.select);
 
   const [text, setText] = useState("");
-  const [title, setTitle] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +39,6 @@ export function BreakdownDialog() {
   useEffect(() => {
     if (!req) return;
     setText(req.text ?? "");
-    setTitle("");
     setItems([]);
     setError(null);
   }, [req]);
@@ -60,7 +58,6 @@ export function BreakdownDialog() {
     setError(null);
     try {
       const r: AiBreakdown = await api.aiBreakdown(input, context);
-      setTitle(target ? target.title : r.title);
       setItems(
         r.subtasks.map((s) => ({
           title: s.title,
@@ -77,22 +74,16 @@ export function BreakdownDialog() {
   };
 
   const add = async () => {
-    if (!title.trim() && !target) return;
+    if (!target) return;
     const chosen = items.filter((i) => i.include && i.title.trim());
     if (!chosen.length) return;
     setAdding(true);
     try {
-      let parent: Task;
-      if (target) {
-        parent = target;
-      } else {
-        parent = await create({ parentId: null, title: title.trim() });
-      }
       let last: string | null = targetChildren[targetChildren.length - 1]?.id ?? null;
       for (const it of chosen) {
         const minutes = parseMinutes(it.estimate);
         const created = await create({
-          parentId: parent.id,
+          parentId: target.id,
           title: it.title.trim(),
           notes: it.notes.trim() || undefined,
           estimateMinutes: minutes === undefined ? undefined : minutes,
@@ -100,16 +91,11 @@ export function BreakdownDialog() {
         });
         last = created.id;
       }
-      useUi.getState().setCollapsed([parent.id], false);
-      toast(
-        target
-          ? `Added ${chosen.length} subtasks`
-          : `Created "${parent.title}" with ${chosen.length} subtasks`,
-        {
-          action: { label: "View", onClick: () => revealTask(parent.id, { view: "list" }) },
-        },
-      );
-      select(parent.id);
+      useUi.getState().setCollapsed([target.id], false);
+      toast(`Added ${chosen.length} subtasks`, {
+        action: { label: "View", onClick: () => revealTask(target.id, { view: "list" }) },
+      });
+      select(target.id);
       close();
     } catch (e) {
       toast.error("Couldn't add tasks", { description: String(e) });
@@ -121,16 +107,16 @@ export function BreakdownDialog() {
   const needsSettings =
     error && /configured|API key|HTTP 401|HTTP 403|HTTP 404|localhost|127\.0\.0\.1/i.test(error);
 
+  // The dialog is only ever opened for an existing task; a task deleted while
+  // it is open closes it instead of falling back to the old "new task" mode.
+  if (!target) return null;
+
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
       <DialogContent className="max-w-xl">
         <DialogHeader
-          title={target ? "Break down with AI" : "Break down with AI"}
-          description={
-            target
-              ? `Subtasks will be added under “${target.title}”.`
-              : "Describe a goal — AI drafts the main task and subtasks. You decide what to keep."
-          }
+          title="Break down with AI"
+          description={`Subtasks will be added under “${target.title}”.`}
         />
         <DialogBody className="space-y-3">
           <div className="flex gap-2">
@@ -143,11 +129,7 @@ export function BreakdownDialog() {
                   void generate();
                 }
               }}
-              placeholder={
-                target
-                  ? "Add context or extra requirements… (e.g. focus on the first week)"
-                  : "e.g. Launch the landing page for our beta"
-              }
+              placeholder="Add context or extra requirements… (e.g. focus on the first week)"
               className="autogrow min-h-[64px]"
               disabled={loading}
             />
@@ -190,18 +172,6 @@ export function BreakdownDialog() {
 
           {items.length ? (
             <div className="animate-fade-in">
-              {!target ? (
-                <label className="block">
-                  <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-muted">
-                    Main task
-                  </span>
-                  <Input
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    className="h-8 font-medium"
-                  />
-                </label>
-              ) : null}
               <div className="mb-1 mt-3 flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-muted">
                 Subtasks
                 <span className="ml-auto normal-case tracking-normal">
@@ -278,10 +248,10 @@ export function BreakdownDialog() {
           <Button
             variant="primary"
             onClick={() => void add()}
-            disabled={!items.some((i) => i.include) || adding || (!target && !title.trim())}
+            disabled={!items.some((i) => i.include) || adding}
           >
             {adding ? <Loader2 className="animate-spin" /> : <ArrowRight />}
-            {target ? `Add ${items.filter((i) => i.include).length} subtasks` : "Create tasks"}
+            Add {items.filter((i) => i.include).length} subtasks
           </Button>
         </DialogFooter>
       </DialogContent>

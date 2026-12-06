@@ -10,7 +10,7 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Plus, Sparkles } from "lucide-react";
+import { Plus } from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "../components/Toaster";
@@ -64,7 +64,6 @@ export function ListView() {
   const select = useUi((s) => s.select);
   const toggleCollapsed = useUi((s) => s.toggleCollapsed);
   const setCollapsed = useUi((s) => s.setCollapsed);
-  const openBreakdown = useUi((s) => s.openBreakdown);
   const reveal = useUi((s) => s.reveal);
   const hotkey = useUi((s) => s.hotkey);
 
@@ -425,10 +424,6 @@ export function ListView() {
         const t = byId[id];
         if (t) requestDelete(t);
       },
-      breakdown: (id) => {
-        const t = byId[id];
-        if (t) openBreakdown(id, t.title);
-      },
       duplicate: (id) => {
         const t = byId[id];
         if (!t) return;
@@ -450,7 +445,6 @@ export function ListView() {
       setCollapsed,
       move,
       requestDelete,
-      openBreakdown,
       indexOf,
       displayRows,
       selectedId,
@@ -633,7 +627,6 @@ export function ListView() {
                 hotkey={hotkey}
                 filtered={isFiltered}
                 onAdd={() => startDraft({ parentId: null, afterId: null, beforeId: null })}
-                onBreakdown={() => openBreakdown(null, "")}
               />
             ) : null}
             <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
@@ -772,17 +765,7 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
   );
 });
 
-function EmptyState({
-  hotkey,
-  filtered,
-  onAdd,
-  onBreakdown,
-}: {
-  hotkey: string;
-  filtered: boolean;
-  onAdd: () => void;
-  onBreakdown: () => void;
-}) {
+function EmptyState({ hotkey, filtered, onAdd }: { hotkey: string; filtered: boolean; onAdd: () => void }) {
   return (
     <div className="flex flex-col items-center justify-center py-24 text-center">
       <img src="/app-icon.png" alt="" className="size-14 opacity-90" draggable={false} />
@@ -792,7 +775,7 @@ function EmptyState({
       <div className="mt-1 max-w-sm text-[13px] text-ink-2">
         {filtered
           ? "Try a different filter or add something new."
-          : "Capture a thought, then let AI split it into subtasks."}
+          : "Capture a thought, then open it to break it down with AI."}
       </div>
       <div className="mt-5 flex items-center gap-2">
         <button
@@ -801,14 +784,6 @@ function EmptyState({
           className="focus-ring h-8 rounded-md bg-ink px-3 text-xs font-medium text-bg hover:bg-ink-2"
         >
           Add your first task
-        </button>
-        <button
-          type="button"
-          onClick={onBreakdown}
-          className="focus-ring h-8 rounded-md border border-line-strong px-3 text-xs font-medium text-ink hover:bg-hover"
-        >
-          <Sparkles className="mr-1 inline size-3.5" />
-          Break down with AI
         </button>
       </div>
       {!filtered ? (

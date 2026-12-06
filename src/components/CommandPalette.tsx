@@ -9,7 +9,6 @@ import {
   Plus,
   Search,
   Settings,
-  Sparkles,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -66,12 +65,6 @@ export function CommandPalette() {
         label: "New top-level task",
         icon: <Plus className="size-4" />,
         run: () => useUi.setState({ captureOpen: true }),
-      },
-      {
-        id: "breakdown",
-        label: "Break down a task with AI",
-        icon: <Sparkles className="size-4" />,
-        run: () => useUi.setState({ breakdown: { parentId: null, text: "" } }),
       },
       {
         id: "view-list",

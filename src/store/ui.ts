@@ -45,7 +45,8 @@ function savePrefs(p: UiPrefs) {
 }
 
 export interface BreakdownRequest {
-  parentId: string | null;
+  /** The task whose subtasks the AI will draft. */
+  parentId: string;
   text: string;
 }
 
@@ -68,7 +69,7 @@ interface UiState extends UiPrefs {
   closeDetail: () => void;
   toggleCollapsed: (id: string) => void;
   setCollapsed: (ids: string[], collapsed: boolean) => void;
-  openBreakdown: (parentId: string | null, text?: string) => void;
+  openBreakdown: (parentId: string, text?: string) => void;
   closeBreakdown: () => void;
   setHotkey: (h: string) => void;
   requestReveal: (id: string) => void;
