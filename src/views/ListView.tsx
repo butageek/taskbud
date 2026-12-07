@@ -10,7 +10,7 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "../components/Toaster";
@@ -23,6 +23,7 @@ import { type DropPos, type RowActions, TaskRow } from "./TaskRow";
 
 const ROW_H = 34;
 const DRAFT_ID = "__draft__";
+const COMPLETED_ID = "__completed__";
 
 interface Draft {
   key: number;
@@ -50,6 +51,33 @@ const draftTask = (d: Draft): Task => ({
   completedAt: null,
 });
 
+/** The completed section is a projection, not a real task; this row is its header. */
+const COMPLETED_HEADER: Task = {
+  id: COMPLETED_ID,
+  parentId: null,
+  title: "Completed",
+  notes: "",
+  status: "todo",
+  priority: 0,
+  dueDate: null,
+  startDate: null,
+  estimateMinutes: null,
+  orderKey: "",
+  createdAt: "",
+  updatedAt: "",
+  completedAt: null,
+};
+
+const completedHeaderRow = (): TreeRow => ({
+  task: COMPLETED_HEADER,
+  depth: 0,
+  hasChildren: false,
+  expanded: false,
+  matchesFilter: true,
+});
+
+const isHeader = (r: TreeRow | undefined): boolean => r?.task.id === COMPLETED_ID;
+
 export function ListView() {
   const rows = useVisibleRows();
   const byId = useTasks((s) => s.byId);
@@ -64,6 +92,7 @@ export function ListView() {
   const select = useUi((s) => s.select);
   const toggleCollapsed = useUi((s) => s.toggleCollapsed);
   const setCollapsed = useUi((s) => s.setCollapsed);
+  const collapsed = useUi((s) => s.collapsed);
   const reveal = useUi((s) => s.reveal);
   const hotkey = useUi((s) => s.hotkey);
 
@@ -90,7 +119,9 @@ export function ListView() {
   }, [activeDescendants, activeId]);
 
   // ------------------------------------------------------------- display rows
-  const displayRows = useMemo(() => {
+  // The tree row list before the completed section is split off, so a draft can
+  // still be anchored to a done task and then appear with the open tasks.
+  const treeRows = useMemo(() => {
     if (!draft) return rows;
     const afterRow = draft.afterId ? rows.find((r) => r.task.id === draft.afterId) : undefined;
     const beforeRow = draft.beforeId ? rows.find((r) => r.task.id === draft.beforeId) : undefined;
@@ -125,6 +156,40 @@ export function ListView() {
     }
     return [...rows, draftRow];
   }, [rows, draft]);
+
+  const completedOpen = !collapsed[COMPLETED_ID];
+
+  // Only fully completed subtrees move: a done row kept as a dimmed ancestor of
+  // open work (Show completed off), or a legacy done parent with open children,
+  // must stay next to those children.
+  const subtreeDone = useMemo(() => {
+    const memo = new Map<string, boolean>();
+    const check = (id: string): boolean => {
+      const cached = memo.get(id);
+      if (cached !== undefined) return cached;
+      const t = byId[id];
+      const ok = Boolean(t && t.status === "done" && (children[id] ?? []).every(check));
+      memo.set(id, ok);
+      return ok;
+    };
+    return check;
+  }, [byId, children]);
+  const isCompletedRow = useCallback(
+    (r: TreeRow) => r.matchesFilter && subtreeDone(r.task.id),
+    [subtreeDone],
+  );
+  const completedCount = useMemo(() => treeRows.filter(isCompletedRow).length, [treeRows, isCompletedRow]);
+
+  // Done tasks collect at the bottom under their own header; the Completed
+  // filter is already that section, so it renders without a second header.
+  const displayRows = useMemo(() => {
+    if (filter === "completed" || completedCount === 0) return treeRows;
+    const active = treeRows.filter((r) => !isCompletedRow(r));
+    const done = treeRows.filter(isCompletedRow);
+    return [...active, completedHeaderRow(), ...(completedOpen ? done : [])];
+  }, [treeRows, filter, completedCount, completedOpen, isCompletedRow]);
+
+  const toggleCompleted = useCallback(() => toggleCollapsed(COMPLETED_ID), [toggleCollapsed]);
 
   // -------------------------------------------------------------- virtualizer
   const virtualizer = useVirtualizer({
@@ -174,6 +239,23 @@ export function ListView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, virtualizer.scrollToIndex, virtualizer.getVirtualItems, indexOf]);
 
+  // Selecting or focusing a done task should reveal the completed section it lives in.
+  useEffect(() => {
+    const id = selectedId ?? focusedId;
+    if (!id) return;
+    const t = byId[id];
+    if (t?.status === "done" && collapsed[COMPLETED_ID]) setCollapsed([COMPLETED_ID], false);
+  }, [selectedId, focusedId, byId, collapsed, setCollapsed]);
+
+  // A draft can be created from the Add task button below the completed section;
+  // scroll back up to where it actually landed.
+  useEffect(() => {
+    if (!draft) return;
+    const i = indexOf(DRAFT_ID);
+    if (i >= 0) virtualizer.scrollToIndex(i, { align: "auto" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, indexOf, virtualizer.scrollToIndex]);
+
   // ---------------------------------------------------------------- helpers
   const startDraft = useCallback((p: Omit<Draft, "key" | "initial"> & { initial?: string }) => {
     setEditing(null);
@@ -183,18 +265,24 @@ export function ListView() {
 
   const moveFocus = useCallback(
     (delta: number) => {
-      const i = indexOf(focusedId ?? (draft ? DRAFT_ID : null));
-      if (i < 0 && displayRows.length) {
-        setFocusedId((delta > 0 ? displayRows[0] : displayRows[displayRows.length - 1])?.task.id ?? null);
+      const taskIdx = displayRows.map((r, i) => (isHeader(r) ? -1 : i)).filter((i) => i >= 0);
+      const current = indexOf(focusedId ?? (draft ? DRAFT_ID : null));
+      if (current < 0) {
+        const firstLast = delta > 0 ? taskIdx[0] : taskIdx[taskIdx.length - 1];
+        if (firstLast === undefined) return;
+        setFocusedId(displayRows[firstLast]?.task.id ?? null);
         return;
       }
-      const j = Math.max(0, Math.min(displayRows.length - 1, i + delta));
-      const target = displayRows[j];
+      const pos = taskIdx.indexOf(current);
+      const nextPos = Math.max(0, Math.min(taskIdx.length - 1, pos + delta));
+      const targetIndex = taskIdx[nextPos];
+      if (targetIndex === undefined) return;
+      const target = displayRows[targetIndex];
       if (!target) return;
       setEditing(null);
       setDraft(null);
       setFocusedId(target.task.id);
-      virtualizer.scrollToIndex(j, { align: "auto" });
+      virtualizer.scrollToIndex(targetIndex, { align: "auto" });
     },
     [focusedId, draft, displayRows, indexOf, virtualizer],
   );
@@ -266,6 +354,7 @@ export function ListView() {
       if (row) {
         for (let k = i - 1; k >= 0; k--) {
           const r = displayRows[k];
+          if (isHeader(r)) continue;
           if (r && r.depth < row.depth) break;
           if (r && r.depth === row.depth && r.task.parentId === task.parentId) {
             prev = r.task.id;
@@ -274,6 +363,7 @@ export function ListView() {
         }
         for (let k = i + 1; k < displayRows.length; k++) {
           const r = displayRows[k];
+          if (isHeader(r)) continue;
           if (r && r.depth < row.depth) break;
           if (r && r.depth === row.depth && r.task.parentId === task.parentId) {
             next = r.task.id;
@@ -400,7 +490,7 @@ export function ListView() {
         if (!t || !row) return;
         for (let k = i - 1; k >= 0; k--) {
           const r = displayRows[k];
-          if (!r) continue;
+          if (!r || isHeader(r)) continue;
           if (r.depth < row.depth) break;
           if (r.depth === row.depth && r.task.parentId === t.parentId && r.task.id !== id) {
             setCollapsed([r.task.id], false);
@@ -521,7 +611,7 @@ export function ListView() {
       const last = displayRows[displayRows.length - 1];
       startDraft({
         parentId: null,
-        afterId: last?.task.parentId === null ? last.task.id : null,
+        afterId: last && !isHeader(last) && last.task.parentId === null ? last.task.id : null,
         beforeId: null,
       });
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -543,25 +633,48 @@ export function ListView() {
     const ev = e.activatorEvent as PointerEvent | undefined;
     pointerY.current = (ev?.clientY ?? 0) + e.delta.y;
   };
-  const computeTarget = (over: DragEndEvent["over"] | null) => {
+  // Horizontal drag is an explicit level change: a rightward drag of ~1.5
+  // indent widths nests under the previous sibling (like Tab), a leftward one
+  // outdents after the parent (like Shift+Tab). Vertical position still picks
+  // the slot when the drag is mostly vertical.
+  const INDENT_DRAG = 30;
+  const computeTarget = (over: DragEndEvent["over"] | null, dx: number) => {
     if (!over || !activeId) return null;
+    const active = byId[activeId];
+    const row = displayRows.find((r) => r.task.id === activeId);
+    if (!active || !row) return null;
+
+    if (dx >= INDENT_DRAG) {
+      for (let k = displayRows.indexOf(row) - 1; k >= 0; k--) {
+        const r = displayRows[k];
+        if (!r || isHeader(r)) continue;
+        if (r.depth < row.depth) break;
+        if (r.depth === row.depth && r.task.parentId === active.parentId) {
+          return { id: r.task.id, pos: "child" as const };
+        }
+      }
+    } else if (dx <= -INDENT_DRAG) {
+      const parent = active.parentId ? byId[active.parentId] : undefined;
+      if (parent) return { id: parent.id, pos: "after" as const };
+    }
+
     const id = String(over.id);
-    if (id === activeId || forbidden.has(id)) return null;
+    if (id === activeId || id === COMPLETED_ID || forbidden.has(id)) return null;
     const rect = over.rect;
     if (!rect) return null;
     const y = pointerY.current - rect.top;
     const pos = y < rect.height * 0.28 ? "before" : y > rect.height * 0.72 ? "after" : "child";
     return { id, pos: pos as "before" | "after" | "child" };
   };
-  const onDragOver = (e: DragMoveEvent) => setDropTarget(computeTarget(e.over));
+  const onDragOver = (e: DragMoveEvent) => setDropTarget(computeTarget(e.over, e.delta.x));
   const onDragEnd = (e: DragEndEvent) => {
-    const target = computeTarget(e.over);
+    const target = computeTarget(e.over, e.delta.x);
     const src = activeId;
     setActiveId(null);
     setDropTarget(null);
     if (!target || !src) return;
-    const targetRow = displayRows.find((r) => r.task.id === target.id);
-    if (!targetRow) return;
+    const targetTask = byId[target.id];
+    if (!targetTask) return;
     if (target.pos === "child") {
       setCollapsed([target.id], false);
       void move({ id: src, newParentId: target.id }).catch((err) =>
@@ -570,7 +683,7 @@ export function ListView() {
     } else {
       void move({
         id: src,
-        newParentId: targetRow.task.parentId,
+        newParentId: targetTask.parentId,
         beforeId: target.pos === "before" ? target.id : null,
         afterId: target.pos === "after" ? target.id : null,
       }).catch((err) => toast.error("Couldn't move task", { description: String(err) }));
@@ -591,7 +704,7 @@ export function ListView() {
       {isFiltered ? (
         <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-sidebar/60 px-6 text-xs text-ink-2">
           <span className="font-medium text-ink">{FILTER_LABEL[filter]}</span>
-          <span>· {displayRows.length} tasks</span>
+          <span>· {displayRows.filter((r) => !isHeader(r)).length} tasks</span>
           <button
             type="button"
             className="focus-ring ml-1 rounded px-1.5 py-0.5 text-accent-ink hover:bg-hover"
@@ -649,6 +762,10 @@ export function ListView() {
                     editInitial={editing?.id === row.task.id ? editing.initial : ""}
                     dropPos={dropTarget?.id === row.task.id ? dropTarget.pos : null}
                     dragging={row.task.id === activeId}
+                    completedHeader={
+                      isHeader(row) ? { open: completedOpen, count: completedCount } : undefined
+                    }
+                    onToggleCompleted={toggleCompleted}
                     actions={actions}
                     onRowKeyDown={onRowKeyDown}
                     onDraftCommit={commitDraft}
@@ -665,7 +782,7 @@ export function ListView() {
                   const last = displayRows[displayRows.length - 1];
                   startDraft({
                     parentId: null,
-                    afterId: last?.task.parentId === null ? last.task.id : null,
+                    afterId: last && !isHeader(last) && last.task.parentId === null ? last.task.id : null,
                     beforeId: null,
                   });
                 }}
@@ -718,6 +835,8 @@ interface VirtualRowProps {
   editInitial: string;
   dropPos: DropPos;
   dragging: boolean;
+  completedHeader?: { open: boolean; count: number };
+  onToggleCompleted: () => void;
   actions: RowActions;
   onRowKeyDown: (row: TreeRow, e: ReactKeyboardEvent<HTMLDivElement>) => void;
   onDraftCommit: (value: string, key: DraftKey) => void;
@@ -726,12 +845,19 @@ interface VirtualRowProps {
 }
 
 const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
-  const { setNodeRef: setDropRef } = useDroppable({ id: p.row.task.id, disabled: p.isDraft });
+  const isCompletedHeader = Boolean(p.completedHeader);
+  const { setNodeRef: setDropRef } = useDroppable({
+    id: p.row.task.id,
+    disabled: p.isDraft || isCompletedHeader,
+  });
   const {
     setNodeRef: setDragRef,
     listeners,
     isDragging,
-  } = useDraggable({ id: p.row.task.id, disabled: p.isDraft });
+  } = useDraggable({
+    id: p.row.task.id,
+    disabled: p.isDraft || isCompletedHeader || p.editing,
+  });
   return (
     <div
       ref={(el) => {
@@ -742,25 +868,44 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
       className="absolute left-0 w-full"
       style={{ transform: `translateY(${p.startY}px)` }}
     >
-      <TaskRow
-        row={p.row}
-        isDraft={p.isDraft}
-        draftInitial={p.draftInitial}
-        selected={p.selected}
-        focused={p.focused}
-        dimmed={p.dimmed}
-        editing={p.editing}
-        editInitial={p.editInitial}
-        dropPos={p.dropPos}
-        dragging={p.dragging}
-        actions={p.actions}
-        onRowKeyDown={p.onRowKeyDown}
-        onDraftCommit={p.onDraftCommit}
-        registerRowRef={p.registerRowRef}
-        setDragRef={setDragRef}
-        dragListeners={listeners}
-        isDraggingHandle={isDragging}
-      />
+      {p.completedHeader ? (
+        <button
+          type="button"
+          onClick={p.onToggleCompleted}
+          aria-expanded={p.completedHeader.open}
+          className="focus-ring flex h-[38px] w-full items-center gap-2 rounded-md border-t border-line px-2 text-[11px] font-medium uppercase tracking-wide text-muted hover:bg-hover hover:text-ink-2"
+        >
+          {p.completedHeader.open ? (
+            <ChevronDown className="size-3.5 shrink-0" />
+          ) : (
+            <ChevronRight className="size-3.5 shrink-0" />
+          )}
+          Completed
+          <span className="tnum rounded bg-muted-bg px-1.5 py-0.5 text-[10px] normal-case tracking-normal text-ink-2">
+            {p.completedHeader.count}
+          </span>
+        </button>
+      ) : (
+        <TaskRow
+          row={p.row}
+          isDraft={p.isDraft}
+          draftInitial={p.draftInitial}
+          selected={p.selected}
+          focused={p.focused}
+          dimmed={p.dimmed}
+          editing={p.editing}
+          editInitial={p.editInitial}
+          dropPos={p.dropPos}
+          dragging={p.dragging}
+          actions={p.actions}
+          onRowKeyDown={p.onRowKeyDown}
+          onDraftCommit={p.onDraftCommit}
+          registerRowRef={p.registerRowRef}
+          setDragRef={setDragRef}
+          dragListeners={listeners}
+          isDraggingHandle={isDragging}
+        />
+      )}
     </div>
   );
 });
@@ -775,7 +920,7 @@ function EmptyState({ hotkey, filtered, onAdd }: { hotkey: string; filtered: boo
       <div className="mt-1 max-w-sm text-[13px] text-ink-2">
         {filtered
           ? "Try a different filter or add something new."
-          : "Capture a thought, then open it to break it down with AI."}
+          : "Capture a thought, then open it to add details, dates and subtasks."}
       </div>
       <div className="mt-5 flex items-center gap-2">
         <button

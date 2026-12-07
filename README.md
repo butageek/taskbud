@@ -13,10 +13,11 @@ Capture a thought in a hotkey and work with it in **List**, **Board** (kanban) o
 - **Quick capture** — global hotkey `Alt+Q` from anywhere. Natural language:
   `Call the bank tomorrow !high`, `Submit report friday`, `Renew lease in 2 weeks`, `Pay taxes apr 15`.
 - **Hierarchical list** — virtualized (thousands of rows), inline editing, Enter/Shift+Enter to add
-  siblings/subtasks, Tab/Shift+Tab to indent/outdent, drag handle to reorder or drop into a parent.
+  siblings/subtasks, Tab/Shift+Tab to indent/outdent, drag any row to reorder or nest — drag it
+  right to indent under the row above, left to outdent.
 - **Tree-aware completion** — a parent row shows its subtask progress; completing the last subtask
-  completes the parent, and completing a parent completes its whole subtree. Completed rows stay
-  where they are, struck through.
+  completes the parent, and completing a parent completes its whole subtree. Done tasks collect in
+  a collapsible **Completed** section at the bottom of the List view.
 - **AI provider settings** — preconfigure OpenAI, Anthropic, Ollama, LM Studio or any
   OpenAI-compatible endpoint for upcoming AI features. Keys live in the OS keychain
   (Windows Credential Manager), never in the webview.

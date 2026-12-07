@@ -112,8 +112,22 @@ export const TaskRow = ({
 
   const isEditing = editing || isDraft;
 
+  // The whole row drags, but controls keep their own pointer behaviour (click a
+  // checkbox, collapse, open a menu) — a drag only starts from the row itself.
+  const onDragPointerDown = dragListeners?.onPointerDown as ((e: React.PointerEvent) => void) | undefined;
+  const dragProps = onDragPointerDown
+    ? {
+        onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+          if ((e.target as HTMLElement).closest("button, input, textarea, [role='checkbox']")) return;
+          onDragPointerDown(e);
+        },
+      }
+    : {};
+
   const body = (
     <div
+      ref={setDragRef}
+      {...dragProps}
       className={cn(
         "group/row relative flex min-h-[34px] w-full items-center gap-1.5 rounded-md pr-2 transition-colors",
         selected && !overlay && "bg-active",
@@ -141,11 +155,9 @@ export const TaskRow = ({
         <span className="absolute inset-y-0.5 left-0 w-0.5 rounded-full bg-accent" />
       ) : null}
 
-      {/* drag handle */}
+      {/* drag handle: the affordance; the whole row above is draggable */}
       {!isDraft && !isEditing && (
         <span
-          ref={setDragRef}
-          {...(dragListeners ?? {})}
           className={cn(
             "-ml-5 flex size-5 cursor-grab items-center justify-center rounded text-faint hover:text-ink-2 active:cursor-grabbing",
             selected || focused || isDraggingHandle ? "opacity-100" : "opacity-0 group-hover/row:opacity-100",
