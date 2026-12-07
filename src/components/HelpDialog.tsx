@@ -24,7 +24,6 @@ const SHORTCUTS: { keys: string[]; label: string; group: string }[] = [
   { group: "List view", keys: ["Shift", "click"], label: "Cycle status on the checkbox" },
   { group: "List view", keys: ["drag"], label: "Move a task; drag right/left to indent/outdent" },
   { group: "List view", keys: ["right-click"], label: "Task actions: add, indent, duplicate, delete" },
-  { group: "List view", keys: ["A–Z"], label: "Start typing to rename" },
   { group: "List view", keys: ["Backspace"], label: "Delete task" },
   { group: "Editing", keys: ["Enter"], label: "Save and add the next task" },
   { group: "Editing", keys: ["Shift", "Enter"], label: "Line break inside a title" },

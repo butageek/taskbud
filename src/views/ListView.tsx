@@ -107,7 +107,6 @@ export function ListView() {
 
   const [draft, setDraft] = useState<Draft | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ id: string; initial: string } | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuTarget | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; pos: Exclude<DropPos, null> } | null>(null);
@@ -256,7 +255,6 @@ export function ListView() {
 
   // ---------------------------------------------------------------- helpers
   const startDraft = useCallback((p: Omit<Draft, "key" | "initial"> & { initial?: string }) => {
-    setEditing(null);
     draftKeyCounter.current += 1;
     setDraft({ key: draftKeyCounter.current, initial: "", ...p });
   }, []);
@@ -277,7 +275,6 @@ export function ListView() {
       if (targetIndex === undefined) return;
       const target = displayRows[targetIndex];
       if (!target) return;
-      setEditing(null);
       setDraft(null);
       setFocusedId(target.task.id);
       virtualizer.scrollToIndex(targetIndex, { align: "auto" });
@@ -370,7 +367,6 @@ export function ListView() {
         }
       }
       if (selectedId === task.id) select(null);
-      setEditing((e) => (e?.id === task.id ? null : e));
       setFocusedId(prev);
       void remove(task.id)
         .then(() => {
@@ -430,35 +426,10 @@ export function ListView() {
   const actions = useMemo<RowActions>(
     () => ({
       select: (id) => {
+        // Clicking a task means the detail pane is the editor; end any draft.
+        setDraft(null);
         select(id);
         setFocusedId(id);
-      },
-      startEdit: (id, initial = "") => {
-        setDraft(null);
-        setEditing({ id, initial });
-      },
-      commitEdit: (id, title, viaKey) => {
-        const t = byId[id];
-        setEditing(null);
-        if (!t) return;
-        const v = title.trim();
-        if (viaKey === "escape") {
-          setFocusedId(id);
-          return;
-        }
-        const bare = !t.notes && !t.dueDate && !t.startDate && !t.estimateMinutes && !children[id]?.length;
-        if (!v) {
-          if (bare) {
-            if (selectedId === id) select(null);
-            void remove(id);
-          } else {
-            void update(id, { title: "Untitled" });
-          }
-          return;
-        }
-        if (v !== t.title) void update(id, { title: v });
-        if (viaKey === "enter") startDraft({ parentId: t.parentId, afterId: id, beforeId: null });
-        else setFocusedId(id);
       },
       toggleDone: (id) => {
         const t = byId[id];
@@ -525,9 +496,7 @@ export function ListView() {
     [
       select,
       byId,
-      children,
       startDraft,
-      remove,
       update,
       toggleCollapsed,
       setCollapsed,
@@ -535,7 +504,6 @@ export function ListView() {
       requestDelete,
       indexOf,
       displayRows,
-      selectedId,
       duplicateTree,
     ],
   );
@@ -543,7 +511,6 @@ export function ListView() {
   // ----------------------------------------------------------------- keyboard
   const onRowKeyDown = useCallback(
     (row: TreeRow, e: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (editing?.id === row.task.id) return;
       const id = row.task.id;
       const t = row.task;
       if (matchShortcut(e, "Enter", { shift: true })) {
@@ -583,13 +550,9 @@ export function ListView() {
       } else if (e.key === "Escape") {
         setFocusedId(null);
         select(null);
-      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.nativeEvent.isComposing) {
-        e.preventDefault();
-        actions.startEdit(id, `${t.title}${e.key}`);
       }
     },
     [
-      editing,
       actions,
       setCollapsed,
       startDraft,
@@ -636,7 +599,6 @@ export function ListView() {
   const onDragStart = (e: DragStartEvent) => {
     setActiveId(String(e.active.id));
     setDropTarget(null);
-    setEditing(null);
     const ev = e.activatorEvent as PointerEvent | undefined;
     const start = { x: ev?.clientX ?? 0, y: ev?.clientY ?? 0 };
     pointer.current = start;
@@ -759,7 +721,7 @@ export function ListView() {
             }
           }}
         >
-          <div className="mx-auto w-full max-w-[1100px] px-6 pb-32 pt-3">
+          <div className="w-full max-w-[1100px] px-6 pb-32 pt-3">
             {isEmpty ? (
               <EmptyState
                 hotkey={hotkey}
@@ -787,8 +749,6 @@ export function ListView() {
                     selected={row.task.id === selectedId}
                     focused={row.task.id === focusedId}
                     dimmed={!row.matchesFilter}
-                    editing={editing?.id === row.task.id}
-                    editInitial={editing?.id === row.task.id ? editing.initial : ""}
                     dropPos={dropTarget?.id === row.task.id ? dropTarget.pos : null}
                     dragging={row.task.id === activeId}
                     truncateTitle={detailOpen}
@@ -835,8 +795,6 @@ export function ListView() {
               selected={false}
               focused={false}
               dimmed={false}
-              editing={false}
-              editInitial=""
               dropPos={null}
               dragging={false}
               truncateTitle={detailOpen}
@@ -870,8 +828,6 @@ interface VirtualRowProps {
   selected: boolean;
   focused: boolean;
   dimmed: boolean;
-  editing: boolean;
-  editInitial: string;
   dropPos: DropPos;
   dragging: boolean;
   truncateTitle: boolean;
@@ -897,7 +853,7 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
     isDragging,
   } = useDraggable({
     id: p.row.task.id,
-    disabled: p.isDraft || isCompletedHeader || p.editing,
+    disabled: p.isDraft || isCompletedHeader,
   });
   return (
     <div
@@ -939,8 +895,6 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
           selected={p.selected}
           focused={p.focused}
           dimmed={p.dimmed}
-          editing={p.editing}
-          editInitial={p.editInitial}
           dropPos={p.dropPos}
           dragging={p.dragging}
           truncateTitle={p.truncateTitle}

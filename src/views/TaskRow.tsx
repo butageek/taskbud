@@ -1,7 +1,6 @@
 import type { DraggableSyntheticListeners } from "@dnd-kit/core";
 import { ChevronDown, ChevronRight, GripVertical, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-import { useCallback, useLayoutEffect, useRef } from "react";
 import { DateChip } from "../components/DateChip";
 import { InlineTitle } from "../components/InlineTitle";
 import { PriorityFlag, TaskCheckbox } from "../components/StatusIcon";
@@ -21,8 +20,6 @@ export type DropPos = "before" | "after" | "child" | null;
 
 export interface RowActions {
   select: (id: string) => void;
-  startEdit: (id: string, initial?: string) => void;
-  commitEdit: (id: string, title: string, viaKey: "enter" | "blur" | "shift-enter" | "escape") => void;
   toggleDone: (id: string) => void;
   cycleStatus: (id: string) => void;
   toggleCollapse: (id: string) => void;
@@ -41,8 +38,6 @@ interface TaskRowProps {
   selected: boolean;
   focused: boolean;
   dimmed: boolean;
-  editing: boolean;
-  editInitial: string;
   dropPos: DropPos;
   dragging: boolean;
   truncateTitle: boolean;
@@ -71,8 +66,6 @@ export const TaskRow = ({
   selected,
   focused,
   dimmed,
-  editing,
-  editInitial,
   dropPos,
   dragging,
   truncateTitle,
@@ -91,28 +84,6 @@ export const TaskRow = ({
   const progress = useChildProgress(isDraft ? null : task.id);
   const done = task.status === "done";
   const padLeft = BASE + row.depth * INDENT;
-  const editRef = useRef<HTMLDivElement>(null);
-
-  // Keep the caret visible at the end while typing in an existing row.
-  useLayoutEffect(() => {
-    if (!editing) return;
-    const el = editRef.current?.querySelector("textarea");
-    if (el && !overlay) {
-      el.focus();
-      const len = el.value.length;
-      el.setSelectionRange(len, len);
-    }
-  }, [editing, overlay]);
-
-  const commit = useCallback(
-    (value: string, reason: "enter" | "blur" | "escape") => {
-      if (isDraft) onDraftCommit(value, reason);
-      else actions.commitEdit(task.id, value, reason);
-    },
-    [actions, isDraft, onDraftCommit, task.id],
-  );
-
-  const isEditing = editing || isDraft;
 
   // The whole row drags, but controls keep their own pointer behaviour (click a
   // checkbox, collapse, open a menu) — a drag only starts from the row itself.
@@ -158,7 +129,7 @@ export const TaskRow = ({
       ) : null}
 
       {/* drag handle: the affordance; the whole row above is draggable */}
-      {!isDraft && !isEditing && (
+      {!isDraft && (
         <span
           className={cn(
             "-ml-5 flex size-5 cursor-grab items-center justify-center rounded text-faint hover:text-ink-2 active:cursor-grabbing",
@@ -200,25 +171,22 @@ export const TaskRow = ({
 
       {/* title */}
       <div
-        ref={editRef}
         className={cn("min-w-0 flex-1", dimmed && !done && "text-ink-2")}
         onClick={(e) => {
-          if (isEditing) return;
+          // Existing tasks open the detail pane; the draft keeps its editor.
           e.stopPropagation();
-          actions.select(task.id);
-          if (!isDraft) actions.startEdit(task.id);
+          if (!isDraft) actions.select(task.id);
         }}
       >
-        {isEditing ? (
+        {isDraft ? (
           <InlineTitle
-            defaultValue={isDraft ? draftInitial : editInitial || task.title}
+            defaultValue={draftInitial}
             onCommit={(v, reason) => {
               if (reason === "enter") return; // handled by onEnter
-              commit(v, reason);
+              onDraftCommit(v, reason);
             }}
-            onEnter={(v) => commit(v, "enter")}
+            onEnter={(v) => onDraftCommit(v, "enter")}
             onSpecialKey={(e) => {
-              if (!isDraft) return false;
               const value = (e.currentTarget as HTMLTextAreaElement).value;
               if (e.key === "Tab") {
                 onDraftCommit(value, e.shiftKey ? "shift-tab" : "tab");
@@ -232,10 +200,12 @@ export const TaskRow = ({
             }}
             className={cn(
               "text-[13.5px] leading-[1.4]",
+              truncateTitle &&
+                "h-[19px] overflow-x-auto overflow-y-hidden whitespace-nowrap [scrollbar-width:none]",
               done && "text-muted line-through",
               overlay && "text-ink",
             )}
-            placeholder={isDraft ? "Type a task…" : undefined}
+            placeholder="Type a task…"
           />
         ) : (
           <span
@@ -252,7 +222,7 @@ export const TaskRow = ({
       </div>
 
       {/* meta */}
-      {!isEditing && (
+      {!isDraft && (
         <div className="flex shrink-0 items-center gap-1.5 pr-1">
           {progress.total > 0 ? (
             <span
@@ -273,7 +243,7 @@ export const TaskRow = ({
       )}
 
       {/* hover actions */}
-      {!isEditing && !overlay && (
+      {!isDraft && !overlay && (
         <div
           className={cn(
             "flex shrink-0 items-center gap-0.5",
@@ -340,7 +310,8 @@ export const TaskRow = ({
       tabIndex={-1}
       onClick={(e) => {
         e.stopPropagation();
-        actions.select(task.id);
+        // A draft row is its own editor; clicking its padding must not cancel it.
+        if (!isDraft) actions.select(task.id);
       }}
       onKeyDown={(e) => onRowKeyDown(row, e)}
       className={cn("outline-none", focused && "rounded-md ring-1 ring-inset ring-accent/50")}

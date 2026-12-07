@@ -42,6 +42,8 @@ export function InlineTitle({
       const len = el.value.length;
       el.setSelectionRange(len, len);
     }
+    // Keep the caret visible in the one-line draft editor.
+    el.scrollLeft = el.scrollWidth;
   }, [autoFocus, selectAll]);
 
   useEffect(() => {
