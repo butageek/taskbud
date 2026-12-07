@@ -10,6 +10,7 @@ import type {
   UpdateTaskInput,
 } from "../lib/types";
 import { nowIso, uuid } from "../lib/utils.ts";
+import { useUi } from "./ui.ts";
 
 export const ROOT = "root";
 export const keyOf = (parentId: string | null | undefined): string => parentId ?? ROOT;
@@ -119,6 +120,15 @@ export const useTasks = create<TasksState>((set, get) => ({
     }
     for (const k of Object.keys(children)) children[k] = sortSiblings(children[k] as string[], byId);
     set({ byId, children, loaded: true });
+    // Completed parents start collapsed. An explicit expand/collapse choice is
+    // kept, and this also tidies trees completed before this behaviour existed.
+    const collapsed = useUi.getState().collapsed;
+    const doneParents = tasks
+      .filter(
+        (t) => t.status === "done" && (children[t.id]?.length ?? 0) > 0 && collapsed[t.id] === undefined,
+      )
+      .map((t) => t.id);
+    if (doneParents.length) useUi.getState().setCollapsed(doneParents, true);
   },
 
   applyKeyUpdates(updates) {
@@ -243,6 +253,7 @@ export const useTasks = create<TasksState>((set, get) => ({
     set((s) => ({ byId: { ...s.byId, [id]: next } }));
     try {
       const saved = await api.updateTask(id, patch);
+      const before = get().byId;
       set((s) => {
         const byId = { ...s.byId, [saved.task.id]: saved.task };
         // Completion also touches the subtree and ancestors; apply them in the
@@ -250,6 +261,20 @@ export const useTasks = create<TasksState>((set, get) => ({
         for (const t of saved.changed) byId[t.id] = t;
         return { byId };
       });
+      // Completed trees open as one row in the Completed section, not a wall
+      // of checked subtasks. Collapse every parent that this update completed.
+      const tree = get().children;
+      const newlyDone: string[] = [];
+      if (prev.status !== "done" && saved.task.status === "done" && (tree[saved.task.id]?.length ?? 0) > 0) {
+        newlyDone.push(saved.task.id);
+      }
+      for (const t of saved.changed) {
+        const was = before[t.id];
+        if (was && was.status !== "done" && t.status === "done" && (tree[t.id]?.length ?? 0) > 0) {
+          newlyDone.push(t.id);
+        }
+      }
+      if (newlyDone.length) useUi.getState().setCollapsed(newlyDone, true);
       return saved.task;
     } catch (e) {
       // Only restore `prev` if no newer optimistic update superseded `next`.

@@ -755,12 +755,16 @@ export function ListView() {
                 const row = displayRows[vi.index];
                 if (!row) return null;
                 const isDraftRow = row.task.id === DRAFT_ID;
+                const previousRow = vi.index > 0 ? displayRows[vi.index - 1] : undefined;
+                const separated =
+                  !isHeader(row) && row.depth === 0 && previousRow !== undefined && !isHeader(previousRow);
                 return (
                   <VirtualRow
                     key={row.task.id}
                     row={row}
                     index={vi.index}
                     startY={vi.start}
+                    separated={separated}
                     isDraft={isDraftRow}
                     draftInitial={draft?.initial ?? ""}
                     selected={row.task.id === selectedId}
@@ -843,6 +847,7 @@ interface VirtualRowProps {
   editInitial: string;
   dropPos: DropPos;
   dragging: boolean;
+  separated?: boolean;
   completedHeader?: { open: boolean; count: number };
   onToggleCompleted: () => void;
   actions: RowActions;
@@ -876,6 +881,11 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
       className="absolute left-0 w-full"
       style={{ transform: `translateY(${p.startY}px)` }}
     >
+      {p.separated ? (
+        <div aria-hidden className="mx-2 flex h-2 items-center">
+          <div className="h-px w-full bg-line" />
+        </div>
+      ) : null}
       {p.completedHeader ? (
         <button
           type="button"
