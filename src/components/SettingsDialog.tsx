@@ -309,14 +309,16 @@ export function SettingsDialog() {
 
           <section>
             <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted">Updates</h3>
-            <div className="rounded-lg border border-line px-3 py-2.5">
-              <div className="flex items-baseline gap-2">
+            {/* One row: version, status and the actions share the height of a
+                button. Long status messages truncate instead of wrapping. */}
+            <div className="flex items-center gap-2 rounded-lg border border-line py-1.5 pl-3 pr-2">
+              <div className="flex min-w-0 flex-1 items-baseline gap-2">
                 <span className="shrink-0 text-[12.5px] font-medium text-ink">
                   Taskbud v{update?.current ?? "…"}
                 </span>
                 <span
                   className={cn(
-                    "min-w-0 flex-1 truncate text-[11.5px]",
+                    "min-w-0 truncate text-[11.5px]",
                     update?.state === "install_failed" ? "text-danger" : "text-muted",
                   )}
                   title={update?.status ?? undefined}
@@ -324,7 +326,7 @@ export function SettingsDialog() {
                   {update?.status ?? "Check GitHub for a newer release."}
                 </span>
               </div>
-              <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+              <div className="flex shrink-0 items-center gap-1.5">
                 {update?.install ? (
                   <Button
                     variant="primary"
@@ -337,18 +339,22 @@ export function SettingsDialog() {
                     {update.install.label}
                   </Button>
                 ) : null}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-7"
-                  onClick={() => void checkUpdates()}
-                  disabled={
-                    update?.state === "checking" || update?.state === "installing" || updateBusy !== null
-                  }
-                >
-                  {update?.state === "checking" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-                  {update?.state === "checking" ? "Checking…" : "Check for updates"}
-                </Button>
+                {/* While an update is offered, installing is the action that
+                    matters; a second check would only crowd the status line. */}
+                {update?.install ? null : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7"
+                    onClick={() => void checkUpdates()}
+                    disabled={
+                      update?.state === "checking" || update?.state === "installing" || updateBusy !== null
+                    }
+                  >
+                    {update?.state === "checking" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                    {update?.state === "checking" ? "Checking…" : "Check for updates"}
+                  </Button>
+                )}
               </div>
             </div>
           </section>
