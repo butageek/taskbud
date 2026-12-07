@@ -209,12 +209,8 @@ export const TaskRow = ({
           />
         ) : (
           <span
-            title={truncateTitle ? task.title : undefined}
-            className={cn(
-              "block text-[13.5px] leading-[1.4]",
-              truncateTitle ? "truncate" : "whitespace-pre-wrap break-words",
-              done && "text-muted line-through",
-            )}
+            title={task.title}
+            className={cn("block truncate text-[13.5px] leading-[1.4]", done && "text-muted line-through")}
           >
             {task.title || <span className="text-muted">Untitled</span>}
           </span>
