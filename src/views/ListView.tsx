@@ -78,6 +78,13 @@ const completedHeaderRow = (): TreeRow => ({
 
 const isHeader = (r: TreeRow | undefined): boolean => r?.task.id === COMPLETED_ID;
 
+/** dnd-kit measures droppables transform-agnostically by default, but the
+ * virtual rows are positioned with translateY — ask for the visual rect. */
+const measureVisualRect = (el: HTMLElement) => {
+  const r = el.getBoundingClientRect();
+  return { top: r.top, left: r.left, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
+};
+
 export function ListView() {
   const rows = useVisibleRows();
   const byId = useTasks((s) => s.byId);
@@ -108,7 +115,10 @@ export function ListView() {
     if (el) rowRefs.current.set(id, el);
     else rowRefs.current.delete(id);
   }, []);
-  const pointerY = useRef(0);
+  // Track the pointer ourselves while dragging: dnd-kit's onDragMove can miss
+  // the final move before a drop, which made the before/after bands unreliable.
+  const pointer = useRef({ x: 0, y: 0 });
+  const dragStart = useRef({ x: 0, y: 0 });
   const draftKeyCounter = useRef(0);
 
   const activeDescendants = useDescendants(activeId);
@@ -612,24 +622,27 @@ export function ListView() {
     setDropTarget(null);
     setEditing(null);
     const ev = e.activatorEvent as PointerEvent | undefined;
-    pointerY.current = ev?.clientY ?? 0;
-  };
-  const onDragMove = (e: DragMoveEvent) => {
-    const ev = e.activatorEvent as PointerEvent | undefined;
-    pointerY.current = (ev?.clientY ?? 0) + e.delta.y;
+    const start = { x: ev?.clientX ?? 0, y: ev?.clientY ?? 0 };
+    pointer.current = start;
+    dragStart.current = start;
   };
   // Horizontal drag is an explicit level change: a rightward drag of ~1.5
   // indent widths nests under the previous sibling (like Tab), a leftward one
   // outdents after the parent (like Shift+Tab). Vertical position still picks
   // the slot when the drag is mostly vertical.
   const INDENT_DRAG = 30;
-  const computeTarget = (over: DragEndEvent["over"] | null, dx: number) => {
-    if (!over || !activeId) return null;
+  const computeTarget = (over: DragEndEvent["over"] | null) => {
+    if (!activeId) return null;
     const active = byId[activeId];
     const row = displayRows.find((r) => r.task.id === activeId);
     if (!active || !row) return null;
+    const dx = pointer.current.x - dragStart.current.x;
+    const dy = pointer.current.y - dragStart.current.y;
+    // Only a mostly-sideways drag changes the level; a reorder with some
+    // horizontal drift must still use the before/after bands.
+    const sideways = Math.abs(dx) > Math.abs(dy);
 
-    if (dx >= INDENT_DRAG) {
+    if (sideways && dx >= INDENT_DRAG) {
       for (let k = displayRows.indexOf(row) - 1; k >= 0; k--) {
         const r = displayRows[k];
         if (!r || isHeader(r)) continue;
@@ -638,22 +651,23 @@ export function ListView() {
           return { id: r.task.id, pos: "child" as const };
         }
       }
-    } else if (dx <= -INDENT_DRAG) {
+    } else if (sideways && dx <= -INDENT_DRAG) {
       const parent = active.parentId ? byId[active.parentId] : undefined;
       if (parent) return { id: parent.id, pos: "after" as const };
     }
 
+    if (!over) return null;
     const id = String(over.id);
     if (id === activeId || id === COMPLETED_ID || forbidden.has(id)) return null;
     const rect = over.rect;
     if (!rect) return null;
-    const y = pointerY.current - rect.top;
+    const y = pointer.current.y - rect.top;
     const pos = y < rect.height * 0.28 ? "before" : y > rect.height * 0.72 ? "after" : "child";
     return { id, pos: pos as "before" | "after" | "child" };
   };
-  const onDragOver = (e: DragMoveEvent) => setDropTarget(computeTarget(e.over, e.delta.x));
+  const onDragOver = (e: DragMoveEvent) => setDropTarget(computeTarget(e.over));
   const onDragEnd = (e: DragEndEvent) => {
-    const target = computeTarget(e.over, e.delta.x);
+    const target = computeTarget(e.over);
     const src = activeId;
     setActiveId(null);
     setDropTarget(null);
@@ -679,6 +693,15 @@ export function ListView() {
     setDropTarget(null);
   };
 
+  useEffect(() => {
+    if (!activeId) return;
+    const track = (e: PointerEvent) => {
+      pointer.current = { x: e.clientX, y: e.clientY };
+    };
+    window.addEventListener("pointermove", track, true);
+    return () => window.removeEventListener("pointermove", track, true);
+  }, [activeId]);
+
   const activeRow = activeId ? displayRows.find((r) => r.task.id === activeId) : undefined;
 
   const isEmpty = displayRows.length === 0 && !draft;
@@ -702,8 +725,8 @@ export function ListView() {
       <DndContext
         sensors={sensors}
         collisionDetection={pointerWithin}
+        measuring={{ droppable: { measure: measureVisualRect } }}
         onDragStart={onDragStart}
-        onDragMove={onDragMove}
         onDragOver={onDragOver}
         onDragEnd={onDragEnd}
         onDragCancel={onDragCancel}
