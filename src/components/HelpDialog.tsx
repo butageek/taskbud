@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { hotkeyParts } from "../lib/hotkey";
 import { useUi } from "../store/ui";
 import { Dialog, DialogBody, DialogContent, DialogHeader } from "./ui/dialog";
 import { Kbd } from "./ui/kbd";
@@ -32,12 +33,9 @@ const SHORTCUTS: { keys: string[]; label: string; group: string }[] = [
 export function HelpDialog() {
   const open = useUi((s) => s.helpOpen);
   const hotkey = useUi((s) => s.hotkey);
-  const hotkeyParts = hotkey
-    .split("+")
-    .map((k) => k.trim())
-    .filter(Boolean);
+  const keys = hotkeyParts(hotkey);
   const shortcuts = SHORTCUTS.map((s) =>
-    s.label === "Quick capture (global hotkey)" && hotkeyParts.length ? { ...s, keys: hotkeyParts } : s,
+    s.label === "Quick capture (global hotkey)" && keys.length ? { ...s, keys } : s,
   );
   const groups = Array.from(new Set(shortcuts.map((s) => s.group)));
   return (

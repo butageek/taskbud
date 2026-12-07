@@ -9,6 +9,7 @@ import { toast } from "./Toaster";
 import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "./ui/dialog";
 import { Field } from "./ui/field";
+import { HotkeyInput } from "./ui/hotkey-input";
 import { Input } from "./ui/input";
 import { Switch } from "./ui/switch";
 
@@ -363,13 +364,9 @@ export function SettingsDialog() {
             <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted">Quick capture</h3>
             <Field
               label="Global hotkey"
-              hint="Works even when Taskbud is in the background. Syntax: Ctrl+Shift+Space, Alt+Q, CmdOrControl+K…"
+              hint="Click and press the keys. Works even when Taskbud is in the background."
             >
-              <Input
-                value={settings?.hotkey ?? ""}
-                onChange={(e) => patch({ hotkey: e.target.value })}
-                className="font-mono"
-              />
+              <HotkeyInput value={settings?.hotkey ?? ""} onChange={(hotkey) => patch({ hotkey })} />
             </Field>
           </section>
         </DialogBody>
