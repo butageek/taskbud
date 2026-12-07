@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taskbud — logo explorations</title>
+<style>
+  :root {
+    --bg: #f6f6f3; --card: #ffffff; --line: #e7e7e4; --ink: #37352f; --ink-2: #6f6e6a; --muted: #9b9a96;
+    --emerald: #0a9a6b; --deep: #067a53; --bright: #2fbf8f; --dark: #191919;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink); padding: 40px 32px 48px;
+    font: 13px/1.55 Inter, -apple-system, "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  header.top { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 28px; }
+  h1 { margin: 0 0 3px; font-size: 24px; line-height: 1.2; letter-spacing: -.025em; }
+  .lede { margin: 0; color: var(--ink-2); max-width: 58ch; }
+  .meta { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .meta span { border: 1px solid var(--line); background: var(--card); color: var(--ink-2); border-radius: 99px; padding: 3px 9px; font-size: 10.5px; white-space: nowrap; }
+  h2 { font-size: 11px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 34px 0 12px; }
+  .hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 16px; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+  .panel h2 { margin: 0 0 2px; }
+  .panel p { margin: 0; color: var(--ink-2); }
+  .compare { display: flex; align-items: center; gap: 26px; }
+  .compare .stage { width: 172px; height: 172px; flex: 0 0 172px; }
+  .compare .arrow { color: var(--muted); font-size: 22px; }
+  .compare .caption { min-width: 0; }
+  .caption strong { display: block; font-size: 15px; letter-spacing: -.01em; }
+  .caption span { color: var(--ink-2); font-size: 12px; }
+  .whyList { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 7px; }
+  .whyList li { display: flex; gap: 8px; color: var(--ink-2); font-size: 12.5px; }
+  .whyList li::before { content: ""; flex: 0 0 6px; height: 6px; margin-top: 7px; border-radius: 99px; background: var(--bright); }
+  .whyList b { color: var(--ink); }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+  .card-head { display: flex; align-items: center; gap: 8px; }
+  .card h3 { margin: 0; font-size: 13.5px; letter-spacing: -.01em; }
+  .pill { font-size: 9.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--deep); background: #e7f6ef; border-radius: 99px; padding: 2px 7px; }
+  .note { margin: 4px 0 0; color: var(--ink-2); font-size: 12px; min-height: 54px; }
+  .pair { display: flex; gap: 10px; margin: 10px 0 8px; }
+  .stage { display: flex; align-items: center; justify-content: center; }
+  .pair .stage { width: 50%; aspect-ratio: 1; border-radius: 12px; }
+  .light { background: #ffffff; }
+  .dark { background: var(--dark); }
+  .mark { display: block; color: var(--emerald); }
+  .dark .mark { color: var(--bright); }
+  .ladder { display: flex; align-items: flex-end; justify-content: space-between; gap: 4px; }
+  .light-ladder { margin-bottom: 6px; }
+  .dark-ladder { background: var(--dark); border-radius: 10px; padding: 6px 8px; }
+  .ladder .size { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .ladder em { font-style: normal; font-size: 9px; color: var(--muted); }
+  .dark-ladder .mark { color: var(--bright); }
+  .dark-ladder em { color: #7f7e7a; }
+  .treatments { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .treatment { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+  .treatment .stage { height: 130px; color: var(--emerald); }
+  .treatment .stage.ink { color: var(--ink); }
+  .treatment h3 { margin: 8px 0 0; font-size: 12.5px; }
+  .treatment p { margin: 1px 0 0; font-size: 11px; color: var(--muted); }
+  .treatment .small { display: flex; gap: 12px; align-items: flex-end; margin-top: 8px; color: var(--emerald); }
+  .treatment .small.ink { color: var(--ink); }
+  .context { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .side-wrap { display: flex; gap: 22px; align-items: flex-start; flex-wrap: wrap; }
+  .sidebar { width: 232px; background: #f7f7f5; border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+  .brand { display: flex; align-items: center; gap: 8px; padding: 5px 8px 9px; font-weight: 600; font-size: 13px; color: var(--ink); }
+  .brand .mark { color: var(--emerald); }
+  .nav { padding: 4px 8px; color: var(--ink-2); font-size: 12px; border-radius: 6px; }
+  .nav.on { background: #e9e9e7; color: var(--ink); }
+  .empty { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 10px 20px; }
+  .empty .mark { color: var(--emerald); }
+  .empty b { margin-top: 12px; font-size: 14px; }
+  .empty span { margin-top: 2px; color: var(--ink-2); font-size: 11.5px; max-width: 210px; }
+  .taskbar { display: flex; align-items: flex-end; gap: 18px; background: var(--dark); border-radius: 12px; padding: 12px 18px; margin-top: 12px; }
+  .tb { display: flex; flex-direction: column; align-items: center; gap: 4px; color: #c9c9c5; font-size: 9px; padding: 4px 6px; border-radius: 7px; }
+  .tb.on { background: #333; }
+  .tb .mark { color: var(--bright); }
+  .swatches { display: flex; gap: 8px; margin-top: 12px; }
+  .sw { width: 24px; height: 24px; border-radius: 7px; border: 1px solid rgb(0 0 0 / .08); }
+  .foot { margin: 38px 0 0; color: var(--muted); font-size: 11.5px; display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+  code { font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: rgb(0 0 0 / .045); border-radius: 4px; padding: 1px 4px; }
+  @media (max-width: 980px) {
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hero { grid-template-columns: 1fr; }
+    .treatments { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .context { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    body { padding: 24px 16px 32px; }
+    header.top { flex-direction: column; align-items: flex-start; }
+    .grid, .treatments { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="sym-rows-flat" viewBox="0 0 1024 1024"><rect x="180" y="300" width="670" height="88" rx="44"/><rect x="420" y="472" width="430" height="80" rx="40"/><rect x="420" y="644" width="252" height="80" rx="40"/></symbol><symbol id="sym-rows-weight" viewBox="0 0 1024 1024"><rect x="180" y="300" width="670" height="100" rx="50"/><rect x="420" y="488" width="430" height="76" rx="38"/><rect x="420" y="648" width="252" height="76" rx="38"/></symbol><symbol id="sym-rows-duo" viewBox="0 0 1024 1024"><g fill="#067a53"><rect x="180" y="300" width="670" height="100" rx="50"/></g><g fill="#2fbf8f"><rect x="420" y="488" width="430" height="76" rx="38"/><rect x="420" y="648" width="252" height="76" rx="38"/></g></symbol><symbol id="sym-step-flat" viewBox="0 0 1024 1024"><rect x="180" y="300" width="670" height="100" rx="50"/><rect x="344" y="400" width="88" height="324" rx="44"/><rect x="412" y="488" width="438" height="76" rx="38"/><rect x="412" y="648" width="280" height="76" rx="38"/></symbol><symbol id="sym-step-duo" viewBox="0 0 1024 1024"><g fill="#067a53"><rect x="180" y="300" width="670" height="100" rx="50"/><rect x="344" y="400" width="88" height="324" rx="44"/></g><g fill="#2fbf8f"><rect x="412" y="488" width="438" height="76" rx="38"/><rect x="412" y="648" width="280" height="76" rx="38"/></g></symbol><symbol id="sym-branch" viewBox="0 0 1024 1024"><circle cx="512" cy="270" r="94"/><rect x="464" y="270" width="96" height="470" rx="48"/><rect x="230" y="490" width="330" height="80" rx="40"/><rect x="512" y="660" width="300" height="80" rx="40"/></symbol><symbol id="sym-node-tree" viewBox="0 0 1024 1024"><circle cx="512" cy="278" r="96"/><rect x="464" y="278" width="96" height="454" rx="48"/><rect x="464" y="480" width="360" height="80" rx="40"/><rect x="464" y="652" width="250" height="80" rx="40"/></symbol><symbol id="sym-stair" viewBox="0 0 1024 1024"><rect x="170" y="300" width="684" height="92" rx="46"/><rect x="330" y="480" width="524" height="80" rx="40"/><rect x="490" y="660" width="364" height="80" rx="40"/></symbol>
+</defs></svg>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Taskbud logo — explorations</h1>
+      <p class="lede">Glyph-only marks on the same 1024 grid as <code>scripts/make-icon.mjs</code>. Every preview is transparent; light and dark stages only change the backdrop.</p>
+    </div>
+    <div class="meta"><span>8 marks</span><span>transparent</span><span>16 px tested</span></div>
+  </header>
+
+  <div class="hero">
+    <div class="panel">
+      <h2>Before / chosen after</h2>
+      <div class="compare">
+        <div class="stage"><img src="current-icon.png" width="128" height="128" alt="Current Taskbud icon" style="border-radius:28px"></div>
+        <div class="arrow">→</div>
+        <div class="stage"><svg class="mark" width="150" height="150" fill="currentColor" aria-hidden="true"><use href="#sym-rows-duo"/></svg></div>
+        <div class="caption"><strong>Rows · duo</strong><span>Deep parent + bright children</span></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Why this one</h2>
+      <p>Dropping the tile makes the mark itself the brand. Rows · duo keeps the outliner's three rows, adds hierarchy with a heavier parent, and splits the tones so the parent reads first.</p>
+      <ul class="whyList">
+        <li><span><b>Hierarchy is the weight.</b> The parent is thicker and deeper; the two children are lighter and indented.</span></li>
+        <li><span><b>Two greens, one asset.</b> Deep #067a53 parent, bright #2fbf8f children. The children carry a dark taskbar; the parent is quieter there, by design.</span></li>
+        <li><span><b>Small-size first.</b> Three fat strokes, scaled to ~80% of the canvas; no hairline connectors.</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>Alternatives</h2>
+  <div class="grid">
+  <article class="card">
+    <header class="card-head"><h3>Rows · flat</h3></header>
+    <p class="note">The existing three-bar outliner, scaled up and stripped of its tile. Parent on top, two indented children. Safest and nearest to the current mark.</p>
+    <div class="pair">
+      <div class="stage light"><svg class="mark" width="176" height="176" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg></div>
+      <div class="stage dark"><svg class="mark" width="176" height="176" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg></div>
+    </div>
+    <div class="ladder light-ladder"><span class="size"><svg class="mark" width="128" height="128" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg><em>128</em></span><span class="size"><svg class="mark" width="64" height="64" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg><em>64</em></span><span class="size"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg><em>32</em></span><span class="size"><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg><em>16</em></span></div>
+    <div class="ladder dark-ladder"><span class="size"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg><em>32</em></span><span class="size"><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg><em>16</em></span><span class="size"><svg class="mark" width="24" height="24" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg><em>24</em></span></div>
+  </article>
+  <article class="card">
+    <header class="card-head"><h3>Rows · weight</h3></header>
+    <p class="note">The same silhouette with a heavier parent and lighter children. Hierarchy with no new parts — the smallest possible change to the current glyph.</p>
+    <div class="pair">
+      <div class="stage light"><svg class="mark" width="176" height="176" fill="currentColor" aria-hidden="true"><use href="#sym-rows-weight"/></svg></div>
+      <div class="stage dark"><svg class="mark" width="176" height="176" fill="currentColor" aria-hidden="true"><use href="#sym-rows-weight"/></svg></div>
+    </div>
+    <div class="ladder light-ladder"><span class="size"><svg class="mark" width="128" height="128" fill="currentColor" aria-hidden="true"><use href="#sym-rows-weight"/></svg><em>128</em></span><span class="size"><svg class="mark" width="64" height="64" fill="currentColor" aria-hidden="true"><use href="#sym-rows-weight"/></svg><em>64</em></span><span class="size"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-rows-weight"/></svg><em>32</em></span><span class="size"><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-rows-weight"/></svg><em>16</em></span></div>
+    <div class="ladder dark-ladder"><span class="size"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-rows-weight"/></svg><em>32</em></span><span class="size"><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-rows-weight"/></svg><em>16</em></span><span class="size"><svg class="mark" width="24" height="24" fill="currentColor" aria-hidden="true"><use href="#sym-rows-weight"/></svg><em>24</em></span></div>
+  </article>
+  <article class="card">
+    <header class="card-head"><h3>Step · flat</h3></header>
+    <p class="note">The tree alternative in a single brand emerald: cleaner and more theme-proof than duo, with the hierarchy in the silhouette.</p>
+    <div class="pair">
+      <div class="stage light"><svg class="mark" width="176" height="176" fill="currentColor" aria-hidden="true"><use href="#sym-step-flat"/></svg></div>
+      <div class="stage dark"><svg class="mark" width="176" height="176" fill="currentColor" aria-hidden="true"><use href="#sym-step-flat"/></svg></div>
+    </div>
+    <div class="ladder light-ladder"><span class="size"><svg class="mark" width="128" height="128" fill="currentColor" aria-hidden="true"><use href="#sym-step-flat"/></svg><em>128</em></span><span class="size"><svg class="mark" width="64" height="64" fill="currentColor" aria-hidden="true"><use href="#sym-step-flat"/></svg><em>64</em></span><span class="size"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-step-flat"/></svg><em>32</em></span><span class="size"><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-step-flat"/></svg><em>16</em></span></div>
+    <div class="ladder dark-ladder"><span class="size"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-step-flat"/></svg><em>32</em></span><span class="size"><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-step-flat"/></svg><em>16</em></span><span class="size"><svg class="mark" width="24" height="24" fill="currentColor" aria-hidden="true"><use href="#sym-step-flat"/></svg><em>24</em></span></div>
+  </article>
+  <article class="card">
+    <header class="card-head"><h3>Step · duo</h3></header>
+    <p class="note">The same tree with a deep parent/stem and brighter children. More depth on light backgrounds; the deep half is quieter on a dark taskbar.</p>
+    <div class="pair">
+      <div class="stage light"><svg class="mark" width="176" height="176" fill="currentColor" aria-hidden="true"><use href="#sym-step-duo"/></svg></div>
+      <div class="stage dark"><svg class="mark" width="176" height="176" fill="currentColor" aria-hidden="true"><use href="#sym-step-duo"/></svg></div>
+    </div>
+    <div class="ladder light-ladder"><span class="size"><svg class="mark" width="128" height="128" fill="currentColor" aria-hidden="true"><use href="#sym-step-duo"/></svg><em>128</em></span><span class="size"><svg class="mark" width="64" height="64" fill="currentColor" aria-hidden="true"><use href="#sym-step-duo"/></svg><em>64</em></span><span class="size"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-step-duo"/></svg><em>32</em></span><span class="size"><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-step-duo"/></svg><em>16</em></span></div>
+    <div class="ladder dark-ladder"><span class="size"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-step-duo"/></svg><em>32</em></span><span class="size"><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-step-duo"/></svg><em>16</em></span><span class="size"><svg class="mark" width="24" height="24" fill="currentColor" aria-hidden="true"><use href="#sym-step-duo"/></svg><em>24</em></span></div>
+  </article>
+  <article class="card">
+    <header class="card-head"><h3>Branch</h3></header>
+    <p class="note">A bud with a stem and two alternating leaves: a task that grows subtasks. The most ownable mark, though it reads more “plant” than “list”.</p>
+    <div class="pair">
+      <div class="stage light"><svg class="mark" width="176" height="176" fill="currentColor" aria-hidden="true"><use href="#sym-branch"/></svg></div>
+      <div class="stage dark"><svg class="mark" width="176" height="176" fill="currentColor" aria-hidden="true"><use href="#sym-branch"/></svg></div>
+    </div>
+    <div class="ladder light-ladder"><span class="size"><svg class="mark" width="128" height="128" fill="currentColor" aria-hidden="true"><use href="#sym-branch"/></svg><em>128</em></span><span class="size"><svg class="mark" width="64" height="64" fill="currentColor" aria-hidden="true"><use href="#sym-branch"/></svg><em>64</em></span><span class="size"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-branch"/></svg><em>32</em></span><span class="size"><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-branch"/></svg><em>16</em></span></div>
+    <div class="ladder dark-ladder"><span class="size"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-branch"/></svg><em>32</em></span><span class="size"><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-branch"/></svg><em>16</em></span><span class="size"><svg class="mark" width="24" height="24" fill="currentColor" aria-hidden="true"><use href="#sym-branch"/></svg><em>24</em></span></div>
+  </article>
+  <article class="card">
+    <header class="card-head"><h3>Node tree</h3></header>
+    <p class="note">A round parent node with two right-hand children. A decision-tree silhouette; softer than Step and slightly less task-like.</p>
+    <div class="pair">
+      <div class="stage light"><svg class="mark" width="176" height="176" fill="currentColor" aria-hidden="true"><use href="#sym-node-tree"/></svg></div>
+      <div class="stage dark"><svg class="mark" width="176" height="176" fill="currentColor" aria-hidden="true"><use href="#sym-node-tree"/></svg></div>
+    </div>
+    <div class="ladder light-ladder"><span class="size"><svg class="mark" width="128" height="128" fill="currentColor" aria-hidden="true"><use href="#sym-node-tree"/></svg><em>128</em></span><span class="size"><svg class="mark" width="64" height="64" fill="currentColor" aria-hidden="true"><use href="#sym-node-tree"/></svg><em>64</em></span><span class="size"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-node-tree"/></svg><em>32</em></span><span class="size"><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-node-tree"/></svg><em>16</em></span></div>
+    <div class="ladder dark-ladder"><span class="size"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-node-tree"/></svg><em>32</em></span><span class="size"><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-node-tree"/></svg><em>16</em></span><span class="size"><svg class="mark" width="24" height="24" fill="currentColor" aria-hidden="true"><use href="#sym-node-tree"/></svg><em>24</em></span></div>
+  </article></div>
+
+  <h2>Rows · treatments</h2>
+  <div class="treatments">
+    <article class="treatment"><div class="stage"><svg class="mark" width="120" height="120" fill="currentColor" aria-hidden="true"><use href="#sym-rows-duo"/></svg></div><h3>Duo (chosen)</h3><p>#067a53 → #2fbf8f · baked into one PNG</p><div class="small"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-rows-duo"/></svg><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-rows-duo"/></svg></div></article>
+    <article class="treatment"><div class="stage"><svg class="mark" width="120" height="120" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg></div><h3>Flat</h3><p>#0a9a6b · one color, theme-proof</p><div class="small"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg></div></article>
+    <article class="treatment"><div class="stage"><svg class="mark" width="120" height="120" viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="mark-gradient-1" x1="0" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#047857"/></linearGradient></defs><g fill="url(#mark-gradient-1)"><rect x="180" y="300" width="670" height="88" rx="44"/><rect x="420" y="472" width="430" height="80" rx="40"/><rect x="420" y="644" width="252" height="80" rx="40"/></g></svg></div><h3>Gradient</h3><p>emerald-400 → emerald-700 on the mark</p><div class="small"><svg class="mark" width="32" height="32" viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="mark-gradient-2" x1="0" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#047857"/></linearGradient></defs><g fill="url(#mark-gradient-2)"><rect x="180" y="300" width="670" height="88" rx="44"/><rect x="420" y="472" width="430" height="80" rx="40"/><rect x="420" y="644" width="252" height="80" rx="40"/></g></svg><svg class="mark" width="16" height="16" viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="mark-gradient-3" x1="0" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#047857"/></linearGradient></defs><g fill="url(#mark-gradient-3)"><rect x="180" y="300" width="670" height="88" rx="44"/><rect x="420" y="472" width="430" height="80" rx="40"/><rect x="420" y="644" width="252" height="80" rx="40"/></g></svg></div></article>
+    <article class="treatment"><div class="stage ink"><svg class="mark" width="120" height="120" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg></div><h3>Ink</h3><p>#37352f · neutral, no brand green</p><div class="small ink"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg></div></article>
+  </div>
+
+  <h2>In context</h2>
+  <div class="context">
+    <div class="panel">
+      <div class="side-wrap">
+        <div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:8px">Sidebar · 20 px</div>
+          <div class="sidebar">
+            <div class="brand"><svg class="mark" width="20" height="20" fill="currentColor" aria-hidden="true"><use href="#sym-rows-duo"/></svg>Taskbud</div>
+            <div class="nav on">All tasks</div><div class="nav">Today</div><div class="nav">Upcoming</div><div class="nav">No date</div>
+          </div>
+          <div style="font-size:11px;color:var(--muted);margin:16px 0 8px">Empty state · 56 px</div>
+          <div class="empty"><svg class="mark" width="56" height="56" fill="currentColor" aria-hidden="true"><use href="#sym-rows-duo"/></svg><b>Nothing here yet</b><span>Capture a thought, then open it to break it down with AI.</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <div style="font-size:11px;color:var(--muted);margin-bottom:2px">Windows taskbar</div>
+      <div class="taskbar">
+        <div class="tb on"><svg class="mark" width="24" height="24" fill="currentColor" aria-hidden="true"><use href="#sym-rows-duo"/></svg>Taskbud</div>
+        <div class="tb"><svg class="mark" width="32" height="32" fill="currentColor" aria-hidden="true"><use href="#sym-rows-duo"/></svg>Taskbud</div>
+        <div class="tb"><svg class="mark" width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#sym-rows-duo"/></svg>Taskbud</div>
+        <div class="tb"><svg class="mark" width="24" height="24" fill="currentColor" aria-hidden="true"><use href="#sym-rows-flat"/></svg>Flat</div>
+        <div class="tb"><svg class="mark" width="24" height="24" fill="currentColor" aria-hidden="true"><use href="#sym-branch"/></svg>Branch</div>
+      </div>
+      <div style="font-size:11px;color:var(--muted);margin-top:16px">Palette</div>
+      <div class="swatches"><i class="sw" style="background:#0a9a6b"></i><i class="sw" style="background:#067a53"></i><i class="sw" style="background:#2fbf8f"></i><i class="sw" style="background:#34d399"></i><i class="sw" style="background:#37352f"></i></div>
+      <p style="color:var(--ink-2);font-size:11.5px;margin-top:10px">One PNG, no theme swap: the bright children carry the duo on a dark taskbar; the deep parent is the quiet half. Flat is the brighter fallback.</p>
+    </div>
+  </div>
+
+  <p class="foot"><span>Mockups only — the shipped icon is still generated by <code>npm run icon</code> from <code>scripts/make-icon.mjs</code>. Stair (levels) is in <code>svg/</code> too.</span><span>SVG + 1024 px PNG in <code>logo-mockups/</code></span></p>
+</div>
+</body>
+</html>
