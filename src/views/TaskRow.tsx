@@ -45,6 +45,7 @@ interface TaskRowProps {
   editInitial: string;
   dropPos: DropPos;
   dragging: boolean;
+  truncateTitle: boolean;
   overlay?: boolean;
   actions: RowActions;
   onRowKeyDown: (row: TreeRow, e: ReactKeyboardEvent<HTMLDivElement>) => void;
@@ -74,6 +75,7 @@ export const TaskRow = ({
   editInitial,
   dropPos,
   dragging,
+  truncateTitle,
   overlay = false,
   actions,
   onRowKeyDown,
@@ -237,8 +239,10 @@ export const TaskRow = ({
           />
         ) : (
           <span
+            title={truncateTitle ? task.title : undefined}
             className={cn(
-              "block truncate text-[13.5px] leading-[1.4] whitespace-pre-wrap break-words",
+              "block text-[13.5px] leading-[1.4]",
+              truncateTitle ? "truncate" : "whitespace-pre-wrap break-words",
               done && "text-muted line-through",
             )}
           >

@@ -17,10 +17,18 @@ export function revealTask(id: string, opts: { view?: ViewId } = {}): void {
   for (const a of ancestors) collapsed[a] = false;
   const patch: Partial<typeof ui> = { collapsed, view: opts.view ?? ui.view };
   const task = byId[id];
-  if (task && !matchesFilter(task, ui.filter, ui.showCompleted)) {
-    patch.filter = "all";
-    if (task.status === "done" && !ui.showCompleted) patch.showCompleted = true;
+  // Sidebar filters select top-level tasks; check the root, not the leaf.
+  let rootId = id;
+  let rootParent = byId[rootId]?.parentId ?? null;
+  while (rootParent) {
+    rootId = rootParent;
+    rootParent = byId[rootId]?.parentId ?? null;
   }
+  const root = byId[rootId];
+  if (task && (!root || !matchesFilter(root, ui.filter, ui.showCompleted))) {
+    patch.filter = "all";
+  }
+  if (task?.status === "done" && !ui.showCompleted) patch.showCompleted = true;
   if (opts.view && opts.view !== "timeline" && opts.view !== "list") {
     // board/timeline don't support per-row scroll reveals; just switch view
     ui.setPrefs({ view: opts.view });

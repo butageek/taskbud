@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Task } from "../lib/types.ts";
-import { buildRows, completedRowIds, matchesFilter } from "./selectors.ts";
+import { buildRows, completedRowIds, filterCounts, matchesFilter } from "./selectors.ts";
 
 function task(id: string, parentId: string | null, orderKey: string, extra: Partial<Task> = {}): Task {
   return {
@@ -58,24 +58,43 @@ test("collapsed parents hide their subtree", () => {
   );
 });
 
-test("filters keep ancestors of matching tasks and force-expand them", () => {
-  const withDue = { ...byId, a1a: { ...A1A, dueDate: "2999-01-01" } };
-  const today = new Date();
-  const rows = buildRows(withDue, children, "upcoming", true, { a: true, a1: true });
-  // due far in the future → not within 7 days → hidden
-  assert.equal(rows.length, 0);
-
-  const soon = new Date(today.getTime() + 2 * 24 * 3600 * 1000);
+test("filters select top-level tasks and include their subtrees", () => {
+  const soon = new Date(Date.now() + 2 * 24 * 3600 * 1000);
   const iso = `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, "0")}-${String(soon.getDate()).padStart(2, "0")}`;
-  const withSoon = { ...byId, a1a: { ...A1A, dueDate: iso } };
-  const rows2 = buildRows(withSoon, children, "upcoming", true, { a: true, a1: true });
+
+  // A due date on a subtask must not pull its parent into Upcoming.
+  const deepDue = { ...byId, a1a: { ...A1A, dueDate: iso } };
+  assert.equal(buildRows(deepDue, children, "upcoming", true, {}).length, 0);
+
+  // A due date on the root selects the root and its visible subtree.
+  const rootDue = { ...byId, a: { ...A, dueDate: iso } };
+  const rows = buildRows(rootDue, children, "upcoming", true, {});
   assert.deepEqual(
-    rows2.map((r) => [r.task.id, r.matchesFilter, r.expanded]),
-    [
-      ["a", false, true],
-      ["a1", false, true],
-      ["a1a", true, false],
-    ],
+    rows.map((r) => r.task.id),
+    ["a", "a1", "a1a", "a2"],
+  );
+  const collapsedRows = buildRows(rootDue, children, "upcoming", true, { a: true });
+  assert.deepEqual(
+    collapsedRows.map((r) => r.task.id),
+    ["a"],
+  );
+});
+
+test("Completed selects done top-level tasks, not done subtasks", () => {
+  // a2 is done but its parent a is open: the Completed view stays empty.
+  const rows = buildRows(byId, children, "completed", false, {});
+  assert.deepEqual(
+    rows.map((r) => r.task.id),
+    [],
+  );
+
+  // A done top-level task still appears with Show completed off.
+  const doneRoot = { ...byId, d: task("d", null, "W", { status: "done" }) };
+  const childrenWithD = { ...children, root: ["a", "b", "d"] };
+  const rows2 = buildRows(doneRoot, childrenWithD, "completed", false, {});
+  assert.deepEqual(
+    rows2.map((r) => r.task.id),
+    ["d"],
   );
 });
 
@@ -121,6 +140,23 @@ test("completedRowIds moves whole trees, never a subtask of an open parent", () 
   const reopened = { ...doneTree, d: { ...doneTree.d, status: "todo" as const } };
   const rows2 = buildRows(reopened, ch, "all", true, {});
   assert.deepEqual([...completedRowIds(rows2, reopened, ch)], []);
+});
+
+test("filter counts only look at top-level tasks", () => {
+  // a2 is done but has a parent: the Completed badge must not count it.
+  const counts = filterCounts(byId, true);
+  assert.equal(counts.all, 2); // a, b
+  assert.equal(counts.completed, 0);
+  assert.equal(counts.noDate, 2);
+
+  const doneTree = {
+    ...byId,
+    d: task("d", null, "W", { status: "done" }),
+    d1: task("d1", "d", "U", { status: "done" }),
+  };
+  const withRoot = filterCounts(doneTree, true);
+  assert.equal(withRoot.all, 3); // a, b, d
+  assert.equal(withRoot.completed, 1); // d, not its child
 });
 
 test("matchesFilter basics", () => {

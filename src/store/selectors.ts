@@ -37,6 +37,43 @@ export function matchesFilter(
   }
 }
 
+/**
+ * Counts for the sidebar filters. The sidebar is a parent-task view: only
+ * top-level tasks count, so subtask status/dates never inflate a badge.
+ */
+export function filterCounts(
+  byId: Record<string, Task>,
+  showCompleted: boolean,
+  today = todayFn(),
+): Record<FilterId, number> {
+  const counts: Record<FilterId, number> = {
+    all: 0,
+    today: 0,
+    upcoming: 0,
+    inProgress: 0,
+    completed: 0,
+    noDate: 0,
+  };
+  for (const t of Object.values(byId)) {
+    if (t.parentId !== null) continue;
+    if (t.status === "done") {
+      counts.completed += 1;
+      if (showCompleted) counts.all += 1;
+      continue;
+    }
+    counts.all += 1;
+    const d = fromISO(t.dueDate);
+    if (!d) counts.noDate += 1;
+    else {
+      const diff = differenceInCalendarDays(d, today);
+      if (diff <= 0) counts.today += 1;
+      else if (diff < 7) counts.upcoming += 1;
+    }
+    if (t.status === "inProgress") counts.inProgress += 1;
+  }
+  return counts;
+}
+
 export function isOverdueTask(t: Task): boolean {
   return isOverdue(t.dueDate, t.status);
 }
@@ -95,6 +132,42 @@ export function buildRows(
   showCompleted: boolean,
   collapsed: Record<string, boolean>,
 ): TreeRow[] {
+  // The sidebar filters select top-level tasks; a task's whole visible subtree
+  // is context. The Completed filter always uses completed trees, even when
+  // "Show completed" is off for the other views.
+  const base = buildBaseRows(byId, children, filter === "completed" ? true : showCompleted, collapsed);
+  if (filter === "all") return base;
+
+  const today = todayFn();
+  const rootMatches = new Map<string, boolean>();
+  const rootOf = (id: string): string => {
+    let cur = id;
+    let parent = byId[cur]?.parentId ?? null;
+    while (parent) {
+      cur = parent;
+      parent = byId[cur]?.parentId ?? null;
+    }
+    return cur;
+  };
+  return base.filter((r) => {
+    const rootId = rootOf(r.task.id);
+    let m = rootMatches.get(rootId);
+    if (m === undefined) {
+      const root = byId[rootId];
+      m = Boolean(root && matchesFilter(root, filter, showCompleted, today));
+      rootMatches.set(rootId, m);
+    }
+    return m;
+  });
+}
+
+/** The visible tree for the All view, which every sidebar filter slices by root. */
+function buildBaseRows(
+  byId: Record<string, Task>,
+  children: Record<string, string[]>,
+  showCompleted: boolean,
+  collapsed: Record<string, boolean>,
+): TreeRow[] {
   const today = todayFn();
   const matchCache = new Map<string, boolean>();
   const anyMatch = (id: string): boolean => {
@@ -102,7 +175,7 @@ export function buildRows(
     if (cached !== undefined) return cached;
     const t = byId[id];
     if (!t) return false;
-    let m = matchesFilter(t, filter, showCompleted, today);
+    let m = matchesFilter(t, "all", showCompleted, today);
     if (!m) {
       for (const c of children[id] ?? []) {
         if (anyMatch(c)) {
@@ -119,7 +192,7 @@ export function buildRows(
     for (const id of children[keyOf(parentId)] ?? []) {
       const t = byId[id];
       if (!t || !anyMatch(id)) continue;
-      const self = matchesFilter(t, filter, showCompleted, today);
+      const self = matchesFilter(t, "all", showCompleted, today);
       const kids = children[id] ?? [];
       const visibleKids = kids.some(anyMatch);
       const expanded = visibleKids && (!collapsed[id] || !self);

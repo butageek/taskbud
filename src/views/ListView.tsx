@@ -11,8 +11,9 @@ import {
 } from "@dnd-kit/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ContextMenuTarget, TaskContextMenu } from "../components/TaskContextMenu";
 import { toast } from "../components/Toaster";
 import { FILTER_LABEL, type Task, type TreeRow } from "../lib/types";
 import { matchShortcut } from "../lib/utils";
@@ -96,6 +97,7 @@ export function ListView() {
 
   const filter = useUi((s) => s.filter);
   const selectedId = useUi((s) => s.selectedId);
+  const detailOpen = useUi((s) => s.detailOpen);
   const select = useUi((s) => s.select);
   const toggleCollapsed = useUi((s) => s.toggleCollapsed);
   const setCollapsed = useUi((s) => s.setCollapsed);
@@ -107,6 +109,7 @@ export function ListView() {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; initial: string } | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuTarget | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; pos: Exclude<DropPos, null> } | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -615,6 +618,19 @@ export function ListView() {
     }
   };
 
+  // Right-click a row for the same actions as its 3-dot menu. Text fields keep
+  // their native edit menu (the global handler in App.tsx lets them through).
+  const onListContextMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest("input, textarea")) return;
+    e.preventDefault();
+    const rowEl = target.closest("[data-row-id]") as HTMLElement | null;
+    const id = rowEl?.dataset.rowId;
+    const row = id && id !== DRAFT_ID ? displayRows.find((r) => r.task.id === id) : undefined;
+    setContextMenu(row ? { x: e.clientX, y: e.clientY, row } : null);
+  };
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
+
   // -------------------------------------------------------------------- dnd
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   const onDragStart = (e: DragStartEvent) => {
@@ -712,7 +728,7 @@ export function ListView() {
       {isFiltered ? (
         <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-sidebar/60 px-6 text-xs text-ink-2">
           <span className="font-medium text-ink">{FILTER_LABEL[filter]}</span>
-          <span>· {displayRows.filter((r) => !isHeader(r)).length} tasks</span>
+          <span>· {displayRows.filter((r) => !isHeader(r) && r.depth === 0).length} tasks</span>
           <button
             type="button"
             className="focus-ring ml-1 rounded px-1.5 py-0.5 text-accent-ink hover:bg-hover"
@@ -735,6 +751,7 @@ export function ListView() {
           ref={scrollRef}
           className="h-full overflow-y-auto outline-none"
           onKeyDown={onContainerKeyDown}
+          onContextMenu={onListContextMenu}
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               setFocusedId(null);
@@ -774,6 +791,7 @@ export function ListView() {
                     editInitial={editing?.id === row.task.id ? editing.initial : ""}
                     dropPos={dropTarget?.id === row.task.id ? dropTarget.pos : null}
                     dragging={row.task.id === activeId}
+                    truncateTitle={detailOpen}
                     completedHeader={
                       isHeader(row) ? { open: completedOpen, count: completedCount } : undefined
                     }
@@ -821,6 +839,7 @@ export function ListView() {
               editInitial=""
               dropPos={null}
               dragging={false}
+              truncateTitle={detailOpen}
               actions={actions}
               onRowKeyDown={() => {}}
               onDraftCommit={() => {}}
@@ -828,6 +847,14 @@ export function ListView() {
           ) : null}
         </DragOverlay>
       </DndContext>
+      {contextMenu ? (
+        <TaskContextMenu
+          key={`${contextMenu.row.task.id}:${contextMenu.x}:${contextMenu.y}`}
+          target={contextMenu}
+          actions={actions}
+          onClose={closeContextMenu}
+        />
+      ) : null}
     </div>
   );
 }
@@ -847,6 +874,7 @@ interface VirtualRowProps {
   editInitial: string;
   dropPos: DropPos;
   dragging: boolean;
+  truncateTitle: boolean;
   separated?: boolean;
   completedHeader?: { open: boolean; count: number };
   onToggleCompleted: () => void;
@@ -915,6 +943,7 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
           editInitial={p.editInitial}
           dropPos={p.dropPos}
           dragging={p.dragging}
+          truncateTitle={p.truncateTitle}
           actions={p.actions}
           onRowKeyDown={p.onRowKeyDown}
           onDraftCommit={p.onDraftCommit}

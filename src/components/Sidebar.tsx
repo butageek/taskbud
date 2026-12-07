@@ -1,4 +1,3 @@
-import { differenceInCalendarDays } from "date-fns";
 import {
   CalendarClock,
   CalendarOff,
@@ -12,9 +11,9 @@ import {
   Sun,
 } from "lucide-react";
 import { useMemo } from "react";
-import { fromISO, today as todayFn } from "../lib/dates";
 import { FILTER_LABEL, type FilterId } from "../lib/types";
 import { cn } from "../lib/utils";
+import { filterCounts } from "../store/selectors";
 import { useTasks } from "../store/tasks";
 import { useUi } from "../store/ui";
 import { updateNeedsAttention, useUpdate } from "../store/update";
@@ -32,34 +31,7 @@ const FILTERS: { id: FilterId; icon: typeof Inbox }[] = [
 export function useFilterCounts(): Record<FilterId, number> {
   const byId = useTasks((s) => s.byId);
   const showCompleted = useUi((s) => s.showCompleted);
-  return useMemo(() => {
-    const today = todayFn();
-    const counts: Record<FilterId, number> = {
-      all: 0,
-      today: 0,
-      upcoming: 0,
-      inProgress: 0,
-      completed: 0,
-      noDate: 0,
-    };
-    for (const t of Object.values(byId)) {
-      if (t.status === "done") {
-        counts.completed += 1;
-        if (showCompleted) counts.all += 1;
-        continue;
-      }
-      counts.all += 1;
-      const d = fromISO(t.dueDate);
-      if (!d) counts.noDate += 1;
-      else {
-        const diff = differenceInCalendarDays(d, today);
-        if (diff <= 0) counts.today += 1;
-        else if (diff < 7) counts.upcoming += 1;
-      }
-      if (t.status === "inProgress") counts.inProgress += 1;
-    }
-    return counts;
-  }, [byId, showCompleted]);
+  return useMemo(() => filterCounts(byId, showCompleted), [byId, showCompleted]);
 }
 
 export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {

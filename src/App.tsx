@@ -48,6 +48,18 @@ export function App() {
       .catch((e) => setLoadError(String(e)));
   }, [loadNonce]);
 
+  // Desktop app, not a web page: suppress WebView2's Back/Refresh/Print menu.
+  // Text fields keep their native edit menu (cut/copy/paste).
+  useEffect(() => {
+    const onContextMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, [contenteditable='true']")) return;
+      e.preventDefault();
+    };
+    window.addEventListener("contextmenu", onContextMenu);
+    return () => window.removeEventListener("contextmenu", onContextMenu);
+  }, []);
+
   const onGlobalKey = useCallback(
     (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
