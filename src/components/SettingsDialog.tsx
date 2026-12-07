@@ -1,16 +1,28 @@
-import { Check, Download, KeyRound, Loader2, Plug, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  Bot,
+  Check,
+  ChevronDown,
+  Download,
+  Keyboard,
+  KeyRound,
+  Loader2,
+  Palette,
+  Plug,
+  RefreshCw,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import type { ApiKeyStatus, LlmConfig, Settings, Theme } from "../lib/types";
 import { cn } from "../lib/utils";
 import { useUi } from "../store/ui";
 import { useUpdate } from "../store/update";
 import { toast } from "./Toaster";
-import { Button } from "./ui/button";
-import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "./ui/dialog";
+import { Button, IconButton } from "./ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from "./ui/dialog";
 import { Field } from "./ui/field";
 import { HotkeyInput } from "./ui/hotkey-input";
 import { Input } from "./ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Switch } from "./ui/switch";
 
 const THEMES: { id: Theme; label: string }[] = [
@@ -19,11 +31,46 @@ const THEMES: { id: Theme; label: string }[] = [
   { id: "dark", label: "Dark" },
 ];
 
+const PAGES = [
+  {
+    id: "appearance",
+    label: "Appearance",
+    icon: Palette,
+    hint: "Theme and window behaviour.",
+  },
+  {
+    id: "capture",
+    label: "Quick capture",
+    icon: Keyboard,
+    hint: "The shortcut that opens capture from anywhere.",
+  },
+  {
+    id: "ai",
+    label: "AI provider",
+    icon: Bot,
+    hint: "Saved for upcoming AI features. Keys go to your OS keychain.",
+  },
+  {
+    id: "updates",
+    label: "Updates",
+    icon: RefreshCw,
+    hint: "Checks GitHub Releases; nothing installs without a click.",
+  },
+] as const;
+
+type SettingsPage = (typeof PAGES)[number]["id"];
+
+/** Loopback check that does not treat `https://evil.test/?localhost` as local. */
+const LOCAL_URL =
+  /^https?:\/\/(?:[^/@]+@)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(?:[/?#]|$)/i;
+const isLocalUrl = (url: string) => LOCAL_URL.test(url.trim());
+
 export function SettingsDialog() {
   const open = useUi((s) => s.settingsOpen);
   const setOpen = (v: boolean) => useUi.setState({ settingsOpen: v });
 
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [page, setPage] = useState<SettingsPage>("appearance");
   // Last settings known to be on disk, so a theme click can persist only the
   // theme without committing half-edited LLM/hotkey fields.
   const savedRef = useRef<Settings | null>(null);
@@ -32,14 +79,43 @@ export function SettingsDialog() {
   const [apiKey, setApiKey] = useState("");
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [models, setModels] = useState<string[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+  // Only the newest `/models` answer may land; a preset switch can leave an
+  // older request in flight.
+  const probeSeq = useRef(0);
   const [saving, setSaving] = useState(false);
   const update = useUpdate((s) => s.view);
   const [updateBusy, setUpdateBusy] = useState<"check" | "install" | null>(null);
+
+  // Probe `/models` with the config/key at hand. A blank model field takes the
+  // first listed model, so a fresh local preset is usable without typing.
+  const probeModels = useCallback(async (cfg: LlmConfig, keyOverride?: string) => {
+    const id = ++probeSeq.current;
+    setModelsLoading(true);
+    setModelsError(null);
+    try {
+      const list = await api.listModels(cfg, keyOverride);
+      if (id !== probeSeq.current) return;
+      setModels(list);
+      const first = list[0];
+      if (first) {
+        setSettings((s) => (s && !s.llm.model.trim() ? { ...s, llm: { ...s.llm, model: first } } : s));
+      }
+    } catch (e) {
+      if (id === probeSeq.current) setModelsError(String(e));
+    } finally {
+      if (id === probeSeq.current) setModelsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     setApiKey("");
     setTestResult(null);
+    setModels([]);
+    setModelsError(null);
     useUpdate.getState().load();
     Promise.all([api.getSettings(), api.llmPresets(), api.apiKeyStatus()])
       .then(([s, p, k]) => {
@@ -47,9 +123,12 @@ export function SettingsDialog() {
         setSettings(s);
         setPresets(p);
         setKeyStatus(k);
+        // Saved key or a local server: the list can be ready before the user
+        // asks for it. Failures stay quiet until the picker is opened.
+        if (k.configured || isLocalUrl(s.llm.baseUrl)) void probeModels(s.llm);
       })
       .catch((e) => toast.error("Couldn't load settings", { description: String(e) }));
-  }, [open]);
+  }, [open, probeModels]);
 
   const patch = (p: Partial<Settings>) => setSettings((s) => (s ? { ...s, ...p } : s));
 
@@ -73,12 +152,11 @@ export function SettingsDialog() {
       });
   };
   const patchLlm = (p: Partial<LlmConfig>) => setSettings((s) => (s ? { ...s, llm: { ...s.llm, ...p } } : s));
-  const isLocal = settings?.llm.baseUrl
-    ? /^https?:\/\/(?:[^/@]+@)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(
-        settings.llm.baseUrl.trim(),
-      )
-    : false;
+  const isLocal = isLocalUrl(settings?.llm.baseUrl ?? "");
   const provider = settings?.llm.provider;
+  const probeCurrent = (keyOverride?: string) => {
+    if (settings) void probeModels(settings.llm, keyOverride);
+  };
 
   useEffect(() => {
     if (!open || !provider) return;
@@ -114,6 +192,8 @@ export function SettingsDialog() {
       await api.clearApiKey(settings.llm.provider);
       setApiKey("");
       setKeyStatus(await api.apiKeyStatus(settings.llm.provider));
+      setModels([]);
+      setModelsError(null);
       toast("API key removed");
     } catch (e) {
       toast.error("Couldn't remove API key", { description: String(e) });
@@ -164,213 +244,263 @@ export function SettingsDialog() {
     }
   };
 
+  const currentPage = PAGES.find((p) => p.id === page) ?? PAGES[0];
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-2xl">
         <DialogHeader
           title="Settings"
           description="Preferences are stored locally. API keys live in your OS keychain."
         />
-        <DialogBody className="max-h-[64vh] space-y-6 overflow-y-auto pb-2">
-          <section>
-            <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted">Appearance</h3>
-            <div className="flex items-center gap-2">
-              <div className="flex rounded-lg bg-muted-bg p-0.5">
-                {THEMES.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => chooseTheme(t.id)}
-                    className={cn(
-                      "focus-ring h-7 rounded-md px-3 text-[12.5px] font-medium",
-                      settings?.theme === t.id ? "bg-raised text-ink shadow-sm" : "text-ink-2 hover:text-ink",
-                    )}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-              <label className="ml-auto flex items-center gap-2 text-[12.5px] text-ink-2">
-                Close to tray
-                <Switch
-                  checked={settings?.closeToTray ?? true}
-                  onChange={(v) => patch({ closeToTray: v })}
-                  label="Close to tray"
-                />
-              </label>
-            </div>
-          </section>
-
-          <section>
-            <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted">AI assistant</h3>
-            <div className="mb-3 flex flex-wrap gap-1.5">
-              {presets.map((p) => {
-                const active = settings?.llm.baseUrl === p.baseUrl && settings?.llm.provider === p.provider;
-                return (
-                  <button
-                    key={p.label}
-                    type="button"
-                    onClick={() => patchLlm({ ...p, model: p.model || settings?.llm.model || "" })}
-                    className={cn(
-                      "focus-ring h-7 rounded-full border px-2.5 text-[12px] font-medium",
-                      active
-                        ? "border-accent bg-accent-soft text-accent-ink"
-                        : "border-line text-ink-2 hover:border-line-strong hover:text-ink",
-                    )}
-                  >
-                    {p.label}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Provider">
-                <select
-                  value={settings?.llm.provider}
-                  onChange={(e) => patchLlm({ provider: e.target.value })}
-                  className="focus-ring h-8 w-full rounded-md border border-line bg-input px-2 text-[13px] text-ink"
-                >
-                  <option value="openai">OpenAI-compatible</option>
-                  <option value="anthropic">Anthropic</option>
-                </select>
-              </Field>
-              <Field label="Model">
-                <Input
-                  value={settings?.llm.model ?? ""}
-                  onChange={(e) => patchLlm({ model: e.target.value })}
-                  placeholder="gpt-4o-mini"
-                />
-              </Field>
-              <Field
-                label="Base URL"
-                className="col-span-2"
-                hint={isLocal ? "Local server — no API key needed." : undefined}
-              >
-                <Input
-                  value={settings?.llm.baseUrl ?? ""}
-                  onChange={(e) => patchLlm({ baseUrl: e.target.value })}
-                  placeholder="https://api.openai.com/v1"
-                />
-              </Field>
-              <Field
-                label="API key"
-                className="col-span-2"
-                hint={
-                  keyStatus?.configured
-                    ? keyStatus.source === "env"
-                      ? "Using the key from your environment variable."
-                      : "Saved in your OS keychain. Type a new key to replace it."
-                    : isLocal
-                      ? "Not required for local servers."
-                      : undefined
-                }
-              >
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <KeyRound className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
-                    <Input
-                      type="password"
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder={keyStatus?.configured ? "••••••••••••••••" : "sk-…"}
-                      className="pl-7"
-                    />
-                  </div>
-                  <Button
-                    variant="outline"
-                    onClick={() => void test()}
-                    disabled={testing}
-                    className="shrink-0"
-                  >
-                    {testing ? <Loader2 className="animate-spin" /> : <Plug />}
-                    Test
-                  </Button>
-                  {keyStatus?.source === "keychain" ? (
-                    <Button variant="dangerGhost" onClick={() => void clearKey()} className="shrink-0">
-                      Clear
-                    </Button>
-                  ) : null}
-                </div>
-              </Field>
-            </div>
-            {testResult ? (
-              <div
+        <div className="flex h-[400px] max-h-[58vh] border-t border-line">
+          <nav aria-label="Settings sections" className="w-40 shrink-0 space-y-0.5 border-r border-line p-2">
+            {PAGES.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setPage(id)}
+                aria-current={page === id ? "page" : undefined}
                 className={cn(
-                  "mt-2 flex items-start gap-2 rounded-md px-2.5 py-2 text-[12px]",
-                  testResult.ok ? "bg-success-soft text-success" : "bg-danger-soft text-danger",
+                  "focus-ring flex h-8 w-full items-center gap-2 rounded-md px-2 text-[12.5px] font-medium",
+                  page === id ? "bg-active text-ink" : "text-ink-2 hover:bg-hover hover:text-ink",
                 )}
               >
-                {testResult.ok ? <Check className="mt-0.5 size-3.5 shrink-0" /> : null}
-                <span>{testResult.msg}</span>
+                <Icon className="size-4 shrink-0" />
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="min-w-0 flex-1 overflow-y-auto p-4">
+            <div className="mb-4">
+              <h3 className="text-[13px] font-semibold text-ink">{currentPage.label}</h3>
+              <p className="mt-0.5 text-[11.5px] text-muted">{currentPage.hint}</p>
+            </div>
+
+            {page === "appearance" ? (
+              <div className="flex items-center gap-2">
+                <div className="flex rounded-lg bg-muted-bg p-0.5">
+                  {THEMES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => chooseTheme(t.id)}
+                      className={cn(
+                        "focus-ring h-7 rounded-md px-3 text-[12.5px] font-medium",
+                        settings?.theme === t.id
+                          ? "bg-raised text-ink shadow-sm"
+                          : "text-ink-2 hover:text-ink",
+                      )}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                <label className="ml-auto flex items-center gap-2 text-[12.5px] text-ink-2">
+                  Close to tray
+                  <Switch
+                    checked={settings?.closeToTray ?? true}
+                    onChange={(v) => patch({ closeToTray: v })}
+                    label="Close to tray"
+                  />
+                </label>
               </div>
             ) : null}
-          </section>
 
-          <section>
-            <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted">Updates</h3>
-            {/* One row: version, status and the actions share the height of a
-                button. Long status messages truncate instead of wrapping. */}
-            <div className="flex items-center gap-2 rounded-lg border border-line py-1.5 pl-3 pr-2">
-              <div className="flex min-w-0 flex-1 items-baseline gap-2">
-                <span className="shrink-0 text-[12.5px] font-medium text-ink">
-                  Taskbud v{update?.current ?? "…"}
-                </span>
-                <span
-                  className={cn(
-                    "min-w-0 truncate text-[11.5px]",
-                    update?.state === "install_failed" ? "text-danger" : "text-muted",
-                  )}
-                  title={update?.status ?? undefined}
-                >
-                  {update?.status ?? "Check GitHub for a newer release."}
-                </span>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {update?.install ? (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="h-7"
-                    onClick={() => void installUpdate()}
-                    disabled={!update.install.enabled || updateBusy !== null}
-                  >
-                    {update.state === "installing" ? <Loader2 className="animate-spin" /> : <Download />}
-                    {update.install.label}
-                  </Button>
-                ) : null}
-                {/* While an update is offered, installing is the action that
-                    matters; a second check would only crowd the status line. */}
-                {update?.install ? null : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7"
-                    onClick={() => void checkUpdates()}
-                    disabled={
-                      update?.state === "checking" || update?.state === "installing" || updateBusy !== null
+            {page === "capture" ? (
+              <Field
+                label="Global hotkey"
+                hint="Click and press the keys. Works even when Taskbud is in the background."
+              >
+                <HotkeyInput value={settings?.hotkey ?? ""} onChange={(hotkey) => patch({ hotkey })} />
+              </Field>
+            ) : null}
+
+            {page === "ai" ? (
+              <>
+                <div>
+                  <span className="mb-1 block text-xs font-medium text-ink-2">Provider</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {presets.map((p) => {
+                      const active =
+                        settings?.llm.baseUrl === p.baseUrl && settings?.llm.provider === p.provider;
+                      return (
+                        <button
+                          key={p.label}
+                          type="button"
+                          onClick={() => {
+                            const next = { ...p, model: p.model || settings?.llm.model || "" };
+                            patchLlm(next);
+                            setModels([]);
+                            setModelsError(null);
+                            // A key typed for a hosted provider must not travel to a
+                            // loopback server when switching to Ollama/LM Studio.
+                            const typedKey = isLocalUrl(next.baseUrl)
+                              ? undefined
+                              : apiKey.trim() || undefined;
+                            if (keyStatus?.configured || typedKey || isLocalUrl(next.baseUrl))
+                              void probeModels(next, typedKey);
+                          }}
+                          className={cn(
+                            "focus-ring h-7 rounded-full border px-2.5 text-[12px] font-medium",
+                            active
+                              ? "border-accent bg-accent-soft text-accent-ink"
+                              : "border-line text-ink-2 hover:border-line-strong hover:text-ink",
+                          )}
+                        >
+                          {p.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="mt-3 space-y-3">
+                  <Field
+                    label="Model"
+                    hint={
+                      modelsError ? (
+                        <span className="text-danger">{modelsError}</span>
+                      ) : models.length ? (
+                        `${models.length} models available — type one or browse the list.`
+                      ) : (
+                        "Type a model id, or browse the endpoint's list."
+                      )
                     }
                   >
-                    {update?.state === "checking" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-                    {update?.state === "checking" ? "Checking…" : "Check for updates"}
-                  </Button>
-                )}
-              </div>
-            </div>
-          </section>
+                    <ModelPicker
+                      value={settings?.llm.model ?? ""}
+                      models={models}
+                      loading={modelsLoading}
+                      error={modelsError}
+                      onChange={(model) => patchLlm({ model })}
+                      onProbe={() => probeCurrent(apiKey.trim() || undefined)}
+                    />
+                  </Field>
+                  <Field label="Base URL" hint={isLocal ? "Local server — no API key needed." : undefined}>
+                    <Input
+                      value={settings?.llm.baseUrl ?? ""}
+                      onChange={(e) => {
+                        patchLlm({ baseUrl: e.target.value });
+                        // The loaded ids belong to the old endpoint.
+                        setModels([]);
+                        setModelsError(null);
+                      }}
+                      placeholder="https://api.openai.com/v1"
+                    />
+                  </Field>
+                  <Field
+                    label="API key"
+                    hint={
+                      keyStatus?.configured
+                        ? keyStatus.source === "env"
+                          ? "Using the key from your environment variable."
+                          : "Saved in your OS keychain. Type a new key to replace it."
+                        : isLocal
+                          ? "Not required for local servers."
+                          : undefined
+                    }
+                  >
+                    <div className="flex gap-2">
+                      <div className="relative flex-1">
+                        <KeyRound className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
+                        <Input
+                          type="password"
+                          value={apiKey}
+                          onChange={(e) => setApiKey(e.target.value)}
+                          onBlur={() => {
+                            if (apiKey.trim() && !modelsLoading) probeCurrent(apiKey.trim());
+                          }}
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder={keyStatus?.configured ? "••••••••••••••••" : "sk-…"}
+                          className="pl-7"
+                        />
+                      </div>
+                      <Button
+                        variant="outline"
+                        onClick={() => void test()}
+                        disabled={testing}
+                        className="shrink-0"
+                      >
+                        {testing ? <Loader2 className="animate-spin" /> : <Plug />}
+                        Test
+                      </Button>
+                      {keyStatus?.source === "keychain" ? (
+                        <Button variant="dangerGhost" onClick={() => void clearKey()} className="shrink-0">
+                          Clear
+                        </Button>
+                      ) : null}
+                    </div>
+                  </Field>
+                </div>
+                {testResult ? (
+                  <div
+                    className={cn(
+                      "mt-2 flex items-start gap-2 rounded-md px-2.5 py-2 text-[12px]",
+                      testResult.ok ? "bg-success-soft text-success" : "bg-danger-soft text-danger",
+                    )}
+                  >
+                    {testResult.ok ? <Check className="mt-0.5 size-3.5 shrink-0" /> : null}
+                    <span>{testResult.msg}</span>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
 
-          <section>
-            <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted">Quick capture</h3>
-            <Field
-              label="Global hotkey"
-              hint="Click and press the keys. Works even when Taskbud is in the background."
-            >
-              <HotkeyInput value={settings?.hotkey ?? ""} onChange={(hotkey) => patch({ hotkey })} />
-            </Field>
-          </section>
-        </DialogBody>
-        <DialogFooter>
+            {page === "updates" ? (
+              // One row: version, status and the actions share the height of a
+              // button. Long status messages truncate instead of wrapping.
+              <div className="flex items-center gap-2 rounded-lg border border-line py-1.5 pl-3 pr-2">
+                <div className="flex min-w-0 flex-1 items-baseline gap-2">
+                  <span className="shrink-0 text-[12.5px] font-medium text-ink">
+                    Taskbud v{update?.current ?? "…"}
+                  </span>
+                  <span
+                    className={cn(
+                      "min-w-0 truncate text-[11.5px]",
+                      update?.state === "install_failed" ? "text-danger" : "text-muted",
+                    )}
+                    title={update?.status ?? undefined}
+                  >
+                    {update?.status ?? "Check GitHub for a newer release."}
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {update?.install ? (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="h-7"
+                      onClick={() => void installUpdate()}
+                      disabled={!update.install.enabled || updateBusy !== null}
+                    >
+                      {update.state === "installing" ? <Loader2 className="animate-spin" /> : <Download />}
+                      {update.install.label}
+                    </Button>
+                  ) : null}
+                  {/* While an update is offered, installing is the action that
+                      matters; a second check would only crowd the status line. */}
+                  {update?.install ? null : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7"
+                      onClick={() => void checkUpdates()}
+                      disabled={
+                        update?.state === "checking" || update?.state === "installing" || updateBusy !== null
+                      }
+                    >
+                      {update?.state === "checking" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                      {update?.state === "checking" ? "Checking…" : "Check for updates"}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+        <DialogFooter className="border-t border-line">
           <Button variant="ghost" onClick={() => setOpen(false)}>
             Cancel
           </Button>
@@ -381,5 +511,110 @@ export function SettingsDialog() {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Model field with a searchable picker over the endpoint's `/models` answer.
+ * Free text stays possible: some gateways list nothing, or list a different
+ * id than a completion expects.
+ */
+function ModelPicker({
+  value,
+  models,
+  loading,
+  error,
+  onChange,
+  onProbe,
+}: {
+  value: string;
+  models: string[];
+  loading: boolean;
+  error: string | null;
+  onChange: (model: string) => void;
+  onProbe: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? models.filter((m) => m.toLowerCase().includes(q)) : models;
+  }, [models, query]);
+
+  return (
+    <div className="flex gap-2">
+      <Input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="gpt-4o-mini"
+        autoComplete="off"
+        spellCheck={false}
+      />
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (next) {
+            setQuery("");
+            if (!models.length && !loading) onProbe();
+          }
+        }}
+      >
+        <PopoverTrigger asChild>
+          <Button variant="outline" className="shrink-0">
+            {loading ? <Loader2 className="animate-spin" /> : <ChevronDown />}
+            Browse
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-80 p-0">
+          <div className="flex items-center gap-2 border-b border-line p-2">
+            <Input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={models.length ? `Search ${models.length} models…` : "Search models…"}
+              className="h-7"
+              spellCheck={false}
+            />
+            <IconButton label="Refresh models" onClick={onProbe} disabled={loading}>
+              <RefreshCw className={cn(loading && "animate-spin")} />
+            </IconButton>
+          </div>
+          <div className="max-h-60 overflow-y-auto p-1">
+            {loading && !models.length ? (
+              <div className="flex items-center gap-2 px-2 py-3 text-[12px] text-ink-2">
+                <Loader2 className="size-3.5 animate-spin text-accent" /> Asking the provider…
+              </div>
+            ) : null}
+            {error && !loading ? (
+              <div className="px-2 py-2 text-[11.5px] leading-relaxed text-danger">{error}</div>
+            ) : null}
+            {!loading && !error && filtered.length === 0 ? (
+              <div className="px-2 py-3 text-[12px] text-muted">
+                {models.length ? "No model matches." : "No models loaded."}
+              </div>
+            ) : null}
+            {filtered.map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => {
+                  onChange(m);
+                  setOpen(false);
+                }}
+                className={cn(
+                  "focus-ring flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px]",
+                  m === value ? "bg-accent-soft text-accent-ink" : "text-ink-2 hover:bg-hover hover:text-ink",
+                )}
+              >
+                <Check className={cn("size-3.5 shrink-0", m === value ? "text-accent" : "invisible")} />
+                <span className="truncate">{m}</span>
+              </button>
+            ))}
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
   );
 }
