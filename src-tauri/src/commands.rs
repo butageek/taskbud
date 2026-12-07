@@ -200,25 +200,29 @@ pub async fn test_llm(
     blocking(Box::new(move || client.ping())).await
 }
 
+/// Model ids the configured endpoint offers. Pass unsaved `config`/`api_key`
+/// to list them from the settings dialog before saving.
 #[tauri::command]
-pub async fn ai_breakdown(
+pub async fn list_models(
     state: State<'_, AppState>,
-    text: String,
-    context: Option<String>,
-) -> Result<AiBreakdown, CoreError> {
-    if text.trim().is_empty() {
-        return Err(CoreError::Validation("nothing to break down".into()));
+    config: Option<LlmConfig>,
+    api_key: Option<String>,
+) -> Result<Vec<String>, CoreError> {
+    let saved = state.settings();
+    let mut cfg = config.unwrap_or(saved.llm);
+    // Normalise before deciding whether this is a loopback server, or a base
+    // URL with stray whitespace could forward a cloud key to localhost.
+    cfg.normalize();
+    if cfg.base_url.is_empty() {
+        return Err(CoreError::Validation("base URL is required".into()));
     }
-    let client = state.llm_client()?;
-    if client.config().model.trim().is_empty() {
-        return Err(CoreError::Validation(
-            "no AI model configured — open Settings to choose a provider".into(),
-        ));
-    }
-    blocking(Box::new(move || {
-        client.breakdown(&text, context.as_deref())
-    }))
-    .await
+    let key = match api_key.filter(|k| !k.trim().is_empty()) {
+        Some(k) => k,
+        None if cfg.is_local() => String::new(),
+        None => secret::get_api_key(&cfg.provider)?.unwrap_or_default(),
+    };
+    let client = LlmClient::new(cfg, key);
+    blocking(Box::new(move || client.list_models())).await
 }
 
 // ---------------------------------------------------------------- updates

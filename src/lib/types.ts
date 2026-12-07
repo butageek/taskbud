@@ -96,17 +96,6 @@ export interface TaskResult {
   keyUpdates: KeyUpdate[];
 }
 
-export interface AiSubtask {
-  title: string;
-  notes: string;
-  estimateMinutes: number | null;
-}
-
-export interface AiBreakdown {
-  title: string;
-  subtasks: AiSubtask[];
-}
-
 export interface LlmConfig {
   /** "openai" = any OpenAI-compatible endpoint; "anthropic" = Messages API */
   provider: string;

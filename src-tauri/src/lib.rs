@@ -7,9 +7,7 @@ mod update;
 
 use std::{path::PathBuf, sync::Mutex};
 
-use taskbud_core::{
-    db::Db, llm::LlmClient, secret, settings::Settings, update::UpdateState, CoreError,
-};
+use taskbud_core::{db::Db, secret, settings::Settings, update::UpdateState, CoreError};
 use tauri::{webview::PageLoadEvent, AppHandle, Emitter, Manager, RunEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -34,19 +32,6 @@ impl AppState {
         if let Ok(mut slot) = self.update.lock() {
             *slot = state;
         }
-    }
-
-    /// Build an LLM client from the saved provider config + keychain key.
-    pub fn llm_client(&self) -> Result<LlmClient, CoreError> {
-        let cfg = self.settings().llm;
-        // Never forward a saved cloud API key (e.g. OpenAI) to a local server
-        // preset like Ollama/LM Studio that shares `provider = "openai"`.
-        let key = if cfg.is_local() {
-            String::new()
-        } else {
-            secret::get_api_key(&cfg.provider)?.unwrap_or_default()
-        };
-        Ok(LlmClient::new(cfg, key))
     }
 }
 
@@ -174,7 +159,7 @@ pub fn run() {
             commands::set_api_key,
             commands::clear_api_key,
             commands::test_llm,
-            commands::ai_breakdown,
+            commands::list_models,
             commands::get_update_state,
             commands::check_for_updates,
             commands::install_update,

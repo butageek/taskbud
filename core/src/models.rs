@@ -135,20 +135,3 @@ impl TaskResult {
         }
     }
 }
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AiSubtask {
-    pub title: String,
-    #[serde(default)]
-    pub notes: String,
-    #[serde(default)]
-    pub estimate_minutes: Option<i64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AiBreakdown {
-    pub title: String,
-    pub subtasks: Vec<AiSubtask>,
-}

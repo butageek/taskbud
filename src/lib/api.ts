@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
-  AiBreakdown,
   ApiKeyStatus,
   CreateTaskInput,
   KeyUpdate,
@@ -40,8 +39,8 @@ export const api = {
   clearApiKey: (provider?: string) => call<void>("clear_api_key", { provider }),
 
   testLlm: (config?: LlmConfig, apiKey?: string) => call<string>("test_llm", { config, apiKey }),
-  aiBreakdown: (text: string, context?: string | null) =>
-    call<AiBreakdown>("ai_breakdown", { text, context }),
+  /** Model ids the endpoint lists; `apiKey` tests a key before it is saved. */
+  listModels: (config?: LlmConfig, apiKey?: string) => call<string[]>("list_models", { config, apiKey }),
 
   getUpdateState: () => call<UpdateView>("get_update_state"),
   /** Resolves once the check is spawned; the result arrives as `taskbud:update`. */

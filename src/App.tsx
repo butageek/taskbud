@@ -14,9 +14,6 @@ import { ListView } from "./views/ListView";
 // Heavier surfaces are split out so the list view ships in the first chunk.
 const KanbanView = lazy(() => import("./views/KanbanView").then((m) => ({ default: m.KanbanView })));
 const TimelineView = lazy(() => import("./views/TimelineView").then((m) => ({ default: m.TimelineView })));
-const BreakdownDialog = lazy(() =>
-  import("./components/BreakdownDialog").then((m) => ({ default: m.BreakdownDialog })),
-);
 const SettingsDialog = lazy(() =>
   import("./components/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
 );
@@ -131,7 +128,6 @@ export function App() {
       <CommandPalette />
       <QuickCapture />
       <Suspense fallback={null}>
-        <BreakdownDialog />
         <SettingsDialog />
         <HelpDialog />
       </Suspense>

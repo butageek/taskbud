@@ -1,8 +1,8 @@
 # <img src="public/app-icon.png" width="40" height="40" alt=""> Taskbud
 
 Fast, keyboard-first hierarchical todo app for Windows (Tauri 2 + React + Rust).
-Capture a thought in a hotkey, let AI split it into subtasks, and work with it in
-**List**, **Board** (kanban) or **Timeline** (Gantt) views — all projections of one tree.
+Capture a thought in a hotkey and work with it in **List**, **Board** (kanban) or **Timeline**
+(Gantt) views — all projections of one tree.
 
 > UI inspiration: Notion's calm inline-editing list and Asana's status circles,
 > detail panel and board/timeline. Brand: emerald. The icon is the outliner itself —
@@ -14,10 +14,9 @@ Capture a thought in a hotkey, let AI split it into subtasks, and work with it i
   `Call the bank tomorrow !high`, `Submit report friday`, `Renew lease in 2 weeks`, `Pay taxes apr 15`.
 - **Hierarchical list** — virtualized (thousands of rows), inline editing, Enter/Shift+Enter to add
   siblings/subtasks, Tab/Shift+Tab to indent/outdent, drag handle to reorder or drop into a parent.
-- **Smart breakdown (AI)** — OpenAI, Anthropic, Ollama, LM Studio or any OpenAI-compatible endpoint.
-  Open a task, hit *Break down with AI* next to its subtasks, and the model drafts them; you review,
-  edit, deselect, then add. Keys live in the OS keychain (Windows Credential Manager), never in the
-  webview.
+- **AI provider settings** — preconfigure OpenAI, Anthropic, Ollama, LM Studio or any
+  OpenAI-compatible endpoint for upcoming AI features. Keys live in the OS keychain
+  (Windows Credential Manager), never in the webview.
 - **Board** — To do / In progress / Done columns with cross-column drag, subtask progress bars.
 - **Timeline** — day/week/month zoom, today marker, summary bars aggregated from subtasks,
   drag a bar to move it or drag its ends to resize.
@@ -33,9 +32,9 @@ Capture a thought in a hotkey, let AI split it into subtasks, and work with it i
 | Layer | Choice |
 |---|---|
 | Shell | Tauri 2 (WebView2 on Windows) — ~8 MB exe (under 4 MB download), fast cold start, tray + global hotkey + single-instance |
-| Backend | Rust: `rusqlite` (bundled SQLite, WAL, FTS5), `ureq` (pure-Rust TLS) for LLM calls, `keyring` for the OS keychain |
+| Backend | Rust: `rusqlite` (bundled SQLite, WAL, FTS5), `ureq` (pure-Rust TLS) for AI provider checks, `keyring` for the OS keychain |
 | Frontend | React 19 + TypeScript (strict), Vite 8, Tailwind CSS v4, Radix primitives, dnd-kit, @tanstack/react-virtual, Zustand, date-fns, sonner |
-| Quality | `cargo test` (core: ordering / db / LLM parsing), `node --test` (ordering parity + NL parser), `tsc --noEmit`, Biome |
+| Quality | `cargo test` (core: ordering / db / LLM provider config), `node --test` (ordering parity + NL parser), `tsc --noEmit`, Biome |
 
 ### Layout
 
@@ -43,7 +42,7 @@ Capture a thought in a hotkey, let AI split it into subtasks, and work with it i
 core/                 taskbud-core — platform-independent domain crate (no Tauri deps, testable anywhere)
   src/ordering.rs     fractional ordering keys (LexoRank-style) + rebalancing
   src/db.rs           SQLite schema, FTS5 triggers, CRUD, move/cycle checks, auto-rebalance
-  src/llm.rs          OpenAI-compatible + Anthropic clients, tolerant JSON parsing
+  src/llm.rs          OpenAI-compatible + Anthropic clients (provider config, model listing, connectivity check)
   src/update.rs       update check: release-tag parsing, version compare, states (pure, unit-tested)
   src/settings.rs     settings.json (non-secret)
   src/secret.rs       API keys in the OS keychain
@@ -55,7 +54,7 @@ src/                  React app
   store/tasks.ts      normalized store (byId + children) with optimistic create/update/delete/move
   store/selectors.ts  visible rows (filter + collapsed), board tasks, subtree progress
   views/              ListView (virtualized tree + DnD), KanbanView, TimelineView
-  components/         DetailPanel, CommandPalette, QuickCapture, BreakdownDialog, SettingsDialog…
+  components/         DetailPanel, CommandPalette, QuickCapture, SettingsDialog…
 ```
 
 **One source of truth, three projections.** Tasks live in a normalized Zustand store;
@@ -122,10 +121,12 @@ Working on the code with an AI agent? [`AGENTS.md`](AGENTS.md) has the commands,
 
 Push an annotated `vX.Y.Z` tag whose version matches `Cargo.toml` and `package.json` (`tauri.conf.json` points at `package.json`). [`release.yml`](.github/workflows/release.yml) builds on `windows-latest` **MSVC** with `npx tauri build --no-bundle` and a static CRT, refuses an exe that does not embed the UI (or any other file in `dist/`) or that imports a non-system DLL ([`tools/check_dll_imports.py`](tools/check_dll_imports.py)), and publishes `taskbud-<version>-win64.zip` + `SHA256SUMS.txt` — the two files the one-liner above fetches. CI ([`ci.yml`](.github/workflows/ci.yml)) lints and tests `taskbud-core` and the UI on Ubuntu, and lints the Tauri crate and parses the PowerShell scripts on Windows.
 
-### AI setup
+### AI provider
 
-Open **Settings → AI assistant**, pick a preset (OpenAI, Anthropic, Ollama, LM Studio), set the
-model and (for hosted providers) paste an API key → **Test** → **Save**.
+**Settings → AI provider** stores a provider for upcoming AI features. Pick a preset (OpenAI,
+Anthropic, Ollama, LM Studio), then **Browse** to list the models the endpoint offers — paste a key
+first for hosted providers, or type a model id by hand. **Test** checks the connection, **Save**
+keeps it.
 For local models no key is required; `ollama serve` or LM Studio's local server must be running.
 `TASKBUD_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` work as environment-variable fallbacks.
 

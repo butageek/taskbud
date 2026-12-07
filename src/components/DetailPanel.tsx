@@ -1,4 +1,4 @@
-import { CornerUpLeft, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { CornerUpLeft, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatDue, formatMinutes, formatTimestamp, parseMinutes } from "../lib/dates";
 import {
@@ -29,7 +29,6 @@ export function DetailPanel() {
   const task = useTask(selectedId);
   const closeDetail = useUi((s) => s.closeDetail);
   const select = useUi((s) => s.select);
-  const openBreakdown = useUi((s) => s.openBreakdown);
   const update = useTasks((s) => s.update);
   const remove = useTasks((s) => s.remove);
   const byId = useTasks((s) => s.byId);
@@ -204,7 +203,7 @@ export function DetailPanel() {
           />
         </section>
 
-        <Subtasks task={task} onBreakdown={() => openBreakdown(task.id, task.title)} />
+        <Subtasks task={task} />
       </div>
 
       <footer className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-2 text-[11px] text-muted">
@@ -243,7 +242,7 @@ function EstimateInput({ value, onCommit }: { value: number | null; onCommit: (m
   );
 }
 
-function Subtasks({ task, onBreakdown }: { task: Task; onBreakdown: () => void }) {
+function Subtasks({ task }: { task: Task }) {
   const kids = useChildren(task.id);
   const progress = useChildProgress(task.id);
   const create = useTasks((s) => s.create);
@@ -274,15 +273,6 @@ function Subtasks({ task, onBreakdown }: { task: Task; onBreakdown: () => void }
             {progress.done}/{progress.total}
           </span>
         ) : null}
-        <Button
-          variant="ghost"
-          size="sm"
-          className="ml-auto h-6 text-[11.5px] text-accent-ink hover:bg-accent-soft hover:text-accent-ink"
-          onClick={onBreakdown}
-        >
-          <Sparkles className="size-3" />
-          Break down with AI
-        </Button>
       </div>
       {progress.total > 0 ? (
         <div className="mb-2 h-1 overflow-hidden rounded-full bg-active">

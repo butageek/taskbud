@@ -7,7 +7,7 @@ work on the code: what to run, what the owner's workflow is, and which rules are
 ## What this is
 
 Taskbud — a Windows desktop app for hierarchical todos (Tauri 2 + React 19 + Rust): quick capture,
-AI breakdown into subtasks, list / board / timeline views over one tree. Phase one is
+list / board / timeline views over one tree. Phase one is
 Windows-only. The domain crate (`core/`) and the UI (`src/`) are kept platform-independent on
 purpose; only `src-tauri/` is Windows-bound.
 
@@ -36,7 +36,7 @@ Everything below runs in WSL. CI runs the same things — run them before pushin
 | `npm run lint` · `npm run format` | Biome check · Biome format (write) on `src/` |
 | `cargo fmt --all --check` | Rust formatting (both crates) |
 | `cargo clippy -p taskbud-core --all-targets -- -D warnings` | Lint the domain crate (needs webkit2gtk for the Tauri crate, so that one is CI-only) |
-| `cargo test -p taskbud-core` | Rust unit tests: ordering, SQLite/FTS5, LLM parsing, settings |
+| `cargo test -p taskbud-core` | Rust unit tests: ordering, SQLite/FTS5, LLM provider config, settings |
 | `python3 -m unittest discover -s tools/tests` | Tests for the release gate `tools/check_dll_imports.py` |
 | `npm run icon` | Regenerate every icon from `scripts/make-icon.mjs` — then delete the untracked `src-tauri/icons/android/` and `ios/` folders the CLI also creates |
 | `npm run tauri dev` | The app with hot reload — Windows only, owner-run |
@@ -44,7 +44,7 @@ Everything below runs in WSL. CI runs the same things — run them before pushin
 ## Where things live
 
 ```
-core/        taskbud-core — the domain: models, SQLite (WAL, FTS5), fractional ordering, LLM clients, settings, keychain, the updater's pure logic (update.rs)
+core/        taskbud-core — the domain: models, SQLite (WAL, FTS5), fractional ordering, LLM provider config, settings, keychain, the updater's pure logic (update.rs)
 src-tauri/   the shell: window, tray, global hotkey, single instance, typed IPC commands (commands.rs), the updater's threads/installer (update.rs)
 src/         React app: lib/ (ordering port, NL parser), store/ (Zustand, optimistic mutations), views/, components/
 scripts/     make-icon.mjs — the app icon drawn in code (zero dependencies, by design)

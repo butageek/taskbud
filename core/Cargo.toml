@@ -1,6 +1,6 @@
 [package]
 name = "taskbud-core"
-description = "Taskbud core: data model, SQLite persistence, fractional ordering, LLM client"
+description = "Taskbud core: data model, SQLite persistence, fractional ordering, LLM provider config"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -365,7 +365,7 @@ try {
     $shortcut.TargetPath = $targetExe
     $shortcut.WorkingDirectory = $InstallDir
     $shortcut.IconLocation = "$targetExe,0"
-    $shortcut.Description = 'Taskbud - hierarchical todos with AI breakdown'
+    $shortcut.Description = 'Taskbud - hierarchical todos'
     $shortcut.Save()
 
     if ($AddToPath) { Add-InstallDirToUserPath $InstallDir }
@@ -393,5 +393,4 @@ if (-not $versionText) { $versionText = $release.Name -replace '^taskbud-(.+)-wi
 if ($isUpgrade) { Write-Host "Taskbud upgraded to $versionText." -ForegroundColor Green }
 else { Write-Host "Taskbud $versionText installed." -ForegroundColor Green }
 Write-Host 'It sits in the tray: press Alt+Q anywhere to capture a task, Ctrl+K inside to search.'
-Write-Host 'AI breakdown: open Settings (gear, bottom-left) to pick a provider and add an API key.'
 if ($NoLaunch) { Write-Host "Start it from the Start menu or: `"$targetExe`"" }

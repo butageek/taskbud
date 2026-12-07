@@ -44,12 +44,6 @@ function savePrefs(p: UiPrefs) {
   }
 }
 
-export interface BreakdownRequest {
-  /** The task whose subtasks the AI will draft. */
-  parentId: string;
-  text: string;
-}
-
 interface UiState extends UiPrefs {
   selectedId: string | null;
   detailOpen: boolean;
@@ -57,7 +51,6 @@ interface UiState extends UiPrefs {
   captureOpen: boolean;
   settingsOpen: boolean;
   helpOpen: boolean;
-  breakdown: BreakdownRequest | null;
   /** Task pending a "delete with subtasks?" confirmation */
   deleteRequest: string | null;
   /** Ask the list view to scroll to (and expand) a task */
@@ -69,8 +62,6 @@ interface UiState extends UiPrefs {
   closeDetail: () => void;
   toggleCollapsed: (id: string) => void;
   setCollapsed: (ids: string[], collapsed: boolean) => void;
-  openBreakdown: (parentId: string, text?: string) => void;
-  closeBreakdown: () => void;
   setHotkey: (h: string) => void;
   requestReveal: (id: string) => void;
 }
@@ -85,7 +76,6 @@ export const useUi = create<UiState>((set, get) => {
     captureOpen: false,
     settingsOpen: false,
     helpOpen: false,
-    breakdown: null,
     deleteRequest: null,
     reveal: null,
     hotkey: "Alt+Q",
@@ -120,12 +110,6 @@ export const useUi = create<UiState>((set, get) => {
       const collapsed = { ...get().collapsed };
       for (const id of ids) collapsed[id] = value;
       get().setPrefs({ collapsed });
-    },
-    openBreakdown(parentId, text) {
-      set({ breakdown: { parentId, text: text ?? "" } });
-    },
-    closeBreakdown() {
-      set({ breakdown: null });
     },
     setHotkey(h) {
       set({ hotkey: h });

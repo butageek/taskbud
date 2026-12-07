@@ -33,8 +33,8 @@
     "active": true,
     "targets": ["nsis", "msi"],
     "category": "Productivity",
-    "shortDescription": "Fast hierarchical todos with AI breakdown",
-    "longDescription": "Taskbud is a fast, keyboard-first hierarchical todo app for Windows with AI-powered task breakdown and list, kanban and timeline views.",
+    "shortDescription": "Fast, keyboard-first hierarchical todos",
+    "longDescription": "Taskbud is a fast, keyboard-first hierarchical todo app for Windows with list, kanban and timeline views over one task tree.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

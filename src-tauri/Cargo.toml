@@ -1,6 +1,6 @@
 [package]
 name = "taskbud"
-description = "Taskbud — fast hierarchical todos with AI breakdown and list/board/timeline views"
+description = "Taskbud — fast hierarchical todos with list/board/timeline views"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

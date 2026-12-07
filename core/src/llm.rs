@@ -1,23 +1,13 @@
-//! Minimal LLM client used for "smart breakdown". Non-streaming, pure-Rust TLS,
-//! provider-agnostic: anything OpenAI-compatible (OpenAI, Ollama, LM Studio, Groq,
-//! OpenRouter, DeepSeek, vLLM…) plus Anthropic's Messages API.
+//! Minimal LLM client for the provider configured in settings. Non-streaming,
+//! pure-Rust TLS, provider-agnostic: anything OpenAI-compatible (OpenAI, Ollama,
+//! LM Studio, Groq, OpenRouter, DeepSeek, vLLM…) plus Anthropic's Messages API.
 
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::{
-    error::{CoreError, Result},
-    models::{AiBreakdown, AiSubtask},
-};
-
-pub const SYSTEM_BREAKDOWN: &str = "You are Taskbud's planning assistant. The user gives you a task or a rough note. \
-Produce a concise breakdown: a short main-task title (max 80 characters) and 3-8 concrete, actionable subtasks in logical order. \
-Each subtask has an imperative title (max 100 characters), optional one-sentence notes, and an optional estimate_minutes (integer). \
-Prefer outcomes over vague steps, never repeat the main task as a subtask, and never add commentary. \
-Respond with ONLY a JSON object of this exact shape: \
-{\"title\": string, \"subtasks\": [{\"title\": string, \"notes\": string, \"estimate_minutes\": number|null}]}";
+use crate::error::{CoreError, Result};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
@@ -133,18 +123,38 @@ impl LlmClient {
         Ok(out.trim().chars().take(80).collect())
     }
 
-    pub fn breakdown(&self, text: &str, context: Option<&str>) -> Result<AiBreakdown> {
-        let mut user = format!("Task to break down:\n{}", text.trim());
-        if let Some(ctx) = context.map(str::trim).filter(|c| !c.is_empty()) {
-            user.push_str("\n\nExisting tasks in the same list (avoid duplicating these):\n");
-            user.push_str(ctx);
-        }
-        let raw = self.complete_with_mode(SYSTEM_BREAKDOWN, &user, true)?;
-        parse_breakdown(&raw, text)
-    }
-
     pub fn complete(&self, system: &str, user: &str) -> Result<String> {
         self.complete_with_mode(system, user, true)
+    }
+
+    /// Model ids the configured endpoint offers. OpenAI-compatible servers and
+    /// Anthropic both expose `GET /models`; a local server needs no key.
+    pub fn list_models(&self) -> Result<Vec<String>> {
+        let (url, headers) = match self.cfg.provider.as_str() {
+            "anthropic" => (
+                format!("{}/models?limit=1000", self.cfg.base_url),
+                vec![
+                    ("x-api-key", self.api_key.clone()),
+                    ("anthropic-version", "2023-06-01".to_string()),
+                ],
+            ),
+            _ => {
+                let mut headers: Vec<(&str, String)> = Vec::new();
+                if !self.api_key.is_empty() {
+                    headers.push(("Authorization", format!("Bearer {}", self.api_key)));
+                }
+                (format!("{}/models", self.cfg.base_url), headers)
+            }
+        };
+        let resp = self.get(&url, &headers)?;
+        let models = parse_models(&resp);
+        if models.is_empty() {
+            return Err(CoreError::Llm(format!(
+                "{} listed no models — check the base URL and API key",
+                self.cfg.base_url
+            )));
+        }
+        Ok(models)
     }
 
     fn complete_with_mode(&self, system: &str, user: &str, json_mode: bool) -> Result<String> {
@@ -218,6 +228,15 @@ impl LlmClient {
         Ok(text.to_string())
     }
 
+    fn get(&self, url: &str, headers: &[(&str, String)]) -> Result<Value> {
+        let mut req = self.agent.get(url);
+        for (k, v) in headers {
+            req = req.header(*k, v.as_str());
+        }
+        let resp = req.call().map_err(|e| CoreError::Llm(self.describe(e)))?;
+        self.finish(resp)
+    }
+
     fn send(&self, url: &str, headers: &[(&str, String)], body: &Value) -> Result<Value> {
         let mut req = self.agent.post(url);
         for (k, v) in headers {
@@ -226,6 +245,12 @@ impl LlmClient {
         let resp = req
             .send_json(body)
             .map_err(|e| CoreError::Llm(self.describe(e)))?;
+        self.finish(resp)
+    }
+
+    /// Shared status handling for `get`/`send`, so provider errors surface with
+    /// the same hints and body excerpt everywhere.
+    fn finish(&self, resp: ureq::http::Response<ureq::Body>) -> Result<Value> {
         let status = resp.status();
         if !status.is_success() {
             let detail = resp.into_body().read_to_string().unwrap_or_default();
@@ -269,119 +294,31 @@ fn truncate(s: &str, n: usize) -> String {
     }
 }
 
-/// Tolerant parser for model output: strips code fences, picks the outermost JSON
-/// object, accepts `subtasks`/`tasks`/`items`, string items, and a few aliases.
-pub fn parse_breakdown(raw: &str, fallback_title: &str) -> Result<AiBreakdown> {
-    let s = raw.trim();
-    let s = s
-        .strip_prefix("```json")
-        .or_else(|| s.strip_prefix("```"))
-        .unwrap_or(s);
-    let s = s.trim().trim_end_matches("```").trim();
-    let (start, end) = match (s.find('{'), s.rfind('}')) {
-        (Some(a), Some(b)) if a < b => (a, b + 1),
-        _ => {
-            return Err(CoreError::Llm(format!(
-                "model did not return JSON: {}",
-                truncate(s, 200)
-            )))
-        }
-    };
-    let v: Value = serde_json::from_str(&s[start..end]).map_err(|e| {
-        CoreError::Llm(format!(
-            "model returned invalid JSON ({e}): {}",
-            truncate(&s[start..end], 200)
-        ))
-    })?;
-
-    let fallback: String = fallback_title.trim().chars().take(200).collect();
-    let title = ["title", "mainTask", "main_task", "task", "name"]
-        .iter()
-        .filter_map(|k| v.get(k).and_then(Value::as_str))
-        .map(str::trim)
-        .find(|t| !t.is_empty())
-        .map(|t| t.chars().take(200).collect::<String>())
-        .unwrap_or(fallback);
-
-    let items = ["subtasks", "sub_tasks", "tasks", "items", "steps"]
-        .iter()
-        .find_map(|k| v.get(k).and_then(Value::as_array))
-        .cloned()
-        .unwrap_or_default();
-
-    let subtasks = items
-        .iter()
-        .filter_map(parse_subtask)
-        .take(12)
-        .collect::<Vec<_>>();
-    if subtasks.is_empty() {
-        return Err(CoreError::Llm("model returned no subtasks".into()));
-    }
-    Ok(AiBreakdown { title, subtasks })
-}
-
-fn parse_subtask(item: &Value) -> Option<AiSubtask> {
-    if let Some(s) = item.as_str() {
-        let t = s.trim();
-        return (!t.is_empty()).then(|| AiSubtask {
-            title: t.chars().take(200).collect(),
-            notes: String::new(),
-            estimate_minutes: None,
-        });
-    }
-    let title = ["title", "task", "name", "summary"]
-        .iter()
-        .filter_map(|k| item.get(k).and_then(Value::as_str))
-        .map(str::trim)
-        .find(|t| !t.is_empty())?;
-    let notes = ["notes", "description", "detail", "details"]
-        .iter()
-        .filter_map(|k| item.get(k).and_then(Value::as_str))
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let estimate_minutes = ["estimate_minutes", "estimateMinutes", "estimate", "minutes"]
-        .iter()
-        .find_map(|k| item.get(k))
-        .and_then(parse_minutes);
-    Some(AiSubtask {
-        title: title.chars().take(200).collect(),
-        notes,
-        estimate_minutes,
-    })
-}
-
-fn parse_minutes(v: &Value) -> Option<i64> {
-    const MAX_MIN: i64 = 60 * 24;
-    if let Some(n) = v.as_i64() {
-        return (n > 0).then_some(n.min(MAX_MIN));
-    }
-    if let Some(n) = v.as_f64() {
-        if n.is_finite() && n > 0.0 {
-            let rounded = n.round() as i64;
-            return (rounded > 0).then_some(rounded.min(MAX_MIN));
-        }
-        return None;
-    }
-    if let Some(s) = v.as_str() {
-        let trimmed = s.trim();
-        let num_str: String = trimmed
-            .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == '.')
-            .collect();
-        if let Ok(n) = num_str.parse::<f64>() {
-            if n.is_finite() && n > 0.0 {
-                let lower = trimmed.to_ascii_lowercase();
-                let mult = if lower.contains('h') { 60.0 } else { 1.0 };
-                let mins = (n * mult).round();
-                if mins >= 1.0 {
-                    return Some((mins.min(MAX_MIN as f64)) as i64);
-                }
-            }
-        }
-    }
-    None
+/// Model ids from a `/models` response. OpenAI and Anthropic use
+/// `{ "data": [{ "id": … }] }`; some gateways answer with a bare array or
+/// `name` instead of `id`, so accept those too. Sorted and de-duplicated for a
+/// stable picker.
+pub fn parse_models(v: &Value) -> Vec<String> {
+    let items = v
+        .get("data")
+        .and_then(Value::as_array)
+        .or_else(|| v.as_array());
+    let mut models: Vec<String> = items
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            m.get("id")
+                .or_else(|| m.get("name"))
+                .and_then(Value::as_str)
+                .or_else(|| m.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })
+        .collect();
+    models.sort_by_key(|m| m.to_ascii_lowercase());
+    models.dedup();
+    models
 }
 
 #[cfg(test)]
@@ -389,34 +326,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_plain_json() {
-        let b = parse_breakdown(
-            r#"{"title":"Launch blog","subtasks":[{"title":"Pick topic","notes":"Audience first","estimate_minutes":30},{"title":"Draft"}]}"#,
-            "x",
-        )
-        .unwrap();
-        assert_eq!(b.title, "Launch blog");
-        assert_eq!(b.subtasks.len(), 2);
-        assert_eq!(b.subtasks[0].estimate_minutes, Some(30));
-        assert_eq!(b.subtasks[1].notes, "");
-    }
-
-    #[test]
-    fn parses_fenced_and_lenient_shapes() {
-        let b = parse_breakdown(
-            "```json\n{\"main_task\": \"x\", \"tasks\": [\"Do A\", {\"title\": \"Do B\", \"estimate\": \"2h\"}]}\n```",
-            "fallback",
-        )
-        .unwrap();
-        assert_eq!(b.title, "x");
-        assert_eq!(b.subtasks[0].title, "Do A");
-        assert_eq!(b.subtasks[1].estimate_minutes, Some(120));
-    }
-
-    #[test]
-    fn rejects_garbage() {
-        assert!(parse_breakdown("no json here", "t").is_err());
-        assert!(parse_breakdown("{\"title\": \"x\", \"subtasks\": []}", "t").is_err());
+    fn parses_model_lists_leniently() {
+        let data = json!({"data": [{"id": "b"}, {"id": "a"}, {"id": "a"}, {"display_name": "x"}]});
+        assert_eq!(parse_models(&data), vec!["a", "b"]);
+        let bare = json!(["qwen:7b", "llama3:latest"]);
+        assert_eq!(parse_models(&bare), vec!["llama3:latest", "qwen:7b"]);
+        let names = json!({"data": [{"name": "m2"}, {"id": "m1"}]});
+        assert_eq!(parse_models(&names), vec!["m1", "m2"]);
+        assert!(parse_models(&json!({"data": []})).is_empty());
+        assert!(parse_models(&json!({"error": "nope"})).is_empty());
     }
 
     #[test]
@@ -442,12 +360,5 @@ mod tests {
         assert!(cfg("http://[::1]:11434/v1").is_local());
         assert!(!cfg("https://api.openai.com/v1").is_local());
         assert!(!cfg("https://evil.example/v1?host=localhost").is_local());
-    }
-
-    #[test]
-    fn parse_minutes_handles_fractions_and_overflow() {
-        assert_eq!(parse_minutes(&json!("1.5h")), Some(90));
-        assert_eq!(parse_minutes(&json!(0.4)), None);
-        assert_eq!(parse_minutes(&json!("999999999999999999h")), Some(60 * 24));
     }
 }
