@@ -7,9 +7,9 @@
 //                        checkout has it
 // Run: `npm run icon`  (this script, then `tauri icon` for the platform sizes)
 //
-// The mark: a task row with two rows nested under it — the outliner.
-// Tile: squircle (superellipse), emerald-400 → emerald-700 diagonal gradient,
-// soft highlight top-left.
+// The mark: an outliner in two greens on transparency — a deep parent row and
+// two lighter children. No tile: the glyph is the brand. The composition is
+// the one explored as Rows · duo in logo-mockups/, scaled up for icon sizes.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 
@@ -17,8 +17,6 @@ const SCENE = 1024; // coordinate space the layout below is drawn in
 const SS = 4; // supersampling per axis
 
 // ---------------------------------------------------------------- SDF helpers
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const sdCircle = (px, py, cx, cy, r) => Math.hypot(px - cx, py - cy) - r;
 const sdSegment = (px, py, ax, ay, bx, by, r) => {
   const pax = px - ax;
   const pay = py - ay;
@@ -27,44 +25,33 @@ const sdSegment = (px, py, ax, ay, bx, by, r) => {
   const h = Math.max(0, Math.min(1, (pax * bax + pay * bay) / (bax * bax + bay * bay)));
   return Math.hypot(pax - bax * h, pay - bay * h) - r;
 };
-// iOS-style squircle: superellipse |x/a|^p + |y/a|^p = 1 (p = 5). The sign is
-// exact; the magnitude is only approximately a distance, which is all the
-// supersampled edge needs.
-const sdSuperellipse = (px, py, cx, cy, a, p = 5) => {
-  const nx = Math.abs(px - cx) / a;
-  const ny = Math.abs(py - cy) / a;
-  return ((nx ** p + ny ** p) ** (1 / p) - 1) * a;
-};
 
 // -------------------------------------------------------------------- palette
-const lerp = (a, b, t) => a + (b - a) * t;
-const mix = (c1, c2, t) => [lerp(c1[0], c2[0], t), lerp(c1[1], c2[1], t), lerp(c1[2], c2[2], t)];
-const EMERALD_LIGHT = [52, 211, 153]; // emerald-400
-const EMERALD_DEEP = [4, 120, 87]; // emerald-700
-const WHITE = [255, 255, 255];
+const PARENT = [6, 122, 83]; // #067a53
+const CHILD = [47, 191, 143]; // #2fbf8f
 
-// The mark, in scene space: a row, and two rows indented under it.
-// Each row is [ax, ay, bx, by, radius]: a capsule from a to b.
+// The mark, in scene space: a parent row and two rows indented under it.
+// Each row is [ax, ay, bx, by, radius, color]: a capsule from a to b. The
+// mockup footprint was 65% of the canvas; at icon sizes that read too light,
+// so the same composition is scaled to ~80% here.
 const ROWS = [
-  [330, 392, 694, 392, 44], // parent
-  [470, 524, 694, 524, 36], // child
-  [470, 640, 610, 640, 36], // child, shorter
+  [155.75, 309.5, 868.25, 309.5, 62.5, PARENT], // parent
+  [440.75, 529.5, 883.25, 529.5, 47.5, CHILD], // child
+  [440.75, 729.5, 660.75, 729.5, 47.5, CHILD], // child, shorter
 ];
-const CENTER = SCENE / 2;
 
 function sample(x, y) {
-  // returns [r,g,b,a]
-  if (sdSuperellipse(x, y, CENTER, CENTER, 504) > 0) return [0, 0, 0, 0]; // outside the tile
-  // diagonal gradient, light at the top-left
-  const t = clamp((x - CENTER + (y - CENTER)) / (2 * SCENE) + 0.5, 0, 1);
-  let color = mix(EMERALD_LIGHT, EMERALD_DEEP, t);
-  // soft highlight top-left
-  const highlight = sdCircle(x, y, 380, 230, 540);
-  if (highlight < 0) color = mix(color, WHITE, 0.1 * Math.min(1, -highlight / 300));
-  let mark = Infinity;
-  for (const [ax, ay, bx, by, r] of ROWS) mark = Math.min(mark, sdSegment(x, y, ax, ay, bx, by, r));
-  if (mark < 0) color = WHITE;
-  return [Math.round(color[0]), Math.round(color[1]), Math.round(color[2]), 255];
+  // returns [r,g,b,a]; the near capsule owns the pixel, everything else is clear
+  let nearest = Infinity;
+  let color = null;
+  for (const [ax, ay, bx, by, r, c] of ROWS) {
+    const d = sdSegment(x, y, ax, ay, bx, by, r);
+    if (d < nearest) {
+      nearest = d;
+      color = c;
+    }
+  }
+  return nearest < 0 ? [color[0], color[1], color[2], 255] : [0, 0, 0, 0];
 }
 
 // ----------------------------------------------------------------- rasterize
