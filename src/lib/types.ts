@@ -94,6 +94,14 @@ export interface KeyUpdate {
 export interface TaskResult {
   task: Task;
   keyUpdates: KeyUpdate[];
+  /** Ancestors reopened because an open task arrived under a done parent. */
+  changed: Task[];
+}
+
+export interface UpdateTaskResult {
+  task: Task;
+  /** Other tasks whose status changed as a side effect (subtree / ancestors). */
+  changed: Task[];
 }
 
 export interface LlmConfig {

@@ -125,6 +125,19 @@ pub struct TaskResult {
     pub task: Task,
     #[serde(default)]
     pub key_updates: Vec<KeyUpdate>,
+    /// Ancestors reopened because an open task arrived under a done parent.
+    #[serde(default)]
+    pub changed: Vec<Task>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTaskResult {
+    pub task: Task,
+    /// Other tasks whose status changed as a side effect: a completed parent's
+    /// descendants, or ancestors that became/stopped being complete.
+    #[serde(default)]
+    pub changed: Vec<Task>,
 }
 
 impl TaskResult {
@@ -132,6 +145,7 @@ impl TaskResult {
         Self {
             task,
             key_updates: Vec::new(),
+            changed: Vec::new(),
         }
     }
 }

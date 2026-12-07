@@ -251,15 +251,26 @@ impl Db {
                 task.completed_at,
             ],
         )?;
+        // An open task under a completed parent means the parent is no longer
+        // complete; reopen it (and its ancestors) just like unchecking would.
+        let mut changed = Vec::new();
+        if task.status != Status::Done {
+            reopen_ancestors(&tx, &task, &now, &mut changed)?;
+        }
         tx.commit()?;
-        Ok(TaskResult { task, key_updates })
+        Ok(TaskResult {
+            task,
+            key_updates,
+            changed,
+        })
     }
 
-    pub fn update_task(&self, id: &str, input: UpdateTaskInput) -> Result<Task> {
+    pub fn update_task(&self, id: &str, input: UpdateTaskInput) -> Result<UpdateTaskResult> {
         let mut conn = self.lock()?;
         let tx = conn.transaction()?;
         let mut task = get(&tx, id)?;
         let now = now_iso();
+        let prev_status = task.status;
 
         if let Some(t) = input.title {
             task.title = validate_title(&t.unwrap_or_default())?;
@@ -288,7 +299,7 @@ impl Db {
         if let Some(e) = input.estimate_minutes {
             task.estimate_minutes = validate_estimate(e)?;
         }
-        task.updated_at = now;
+        task.updated_at = now.clone();
 
         tx.execute(
             "UPDATE tasks SET title = ?1, notes = ?2, status = ?3, priority = ?4, due_date = ?5, start_date = ?6, estimate_minutes = ?7, updated_at = ?8, completed_at = ?9 WHERE id = ?10",
@@ -305,8 +316,22 @@ impl Db {
                 task.id
             ],
         )?;
+
+        // Completion is a tree operation, not a row operation: checking a
+        // parent completes its subtree, and checking the last open child
+        // completes the parent. Unchecking a child undoes that completion.
+        let mut changed = Vec::new();
+        if task.status != prev_status {
+            if task.status == Status::Done {
+                cascade_done(&tx, &task, &now, &mut changed)?;
+                complete_ancestors(&tx, &task, &now, &mut changed)?;
+            } else if prev_status == Status::Done {
+                reopen_ancestors(&tx, &task, &now, &mut changed)?;
+            }
+        }
+
         tx.commit()?;
-        Ok(task)
+        Ok(UpdateTaskResult { task, changed })
     }
 
     pub fn delete_task(&self, id: &str) -> Result<Vec<String>> {
@@ -347,13 +372,24 @@ impl Db {
         )?;
         task.parent_id = new_parent;
         task.order_key = order_key;
-        task.updated_at = now_iso();
+        let now = now_iso();
+        task.updated_at = now.clone();
         tx.execute(
             "UPDATE tasks SET parent_id = ?1, order_key = ?2, updated_at = ?3 WHERE id = ?4",
             params![task.parent_id, task.order_key, task.updated_at, task.id],
         )?;
+        // Moving an open task under a completed parent reopens it, like adding
+        // one there does.
+        let mut changed = Vec::new();
+        if task.status != Status::Done {
+            reopen_ancestors(&tx, &task, &now, &mut changed)?;
+        }
         tx.commit()?;
-        Ok(TaskResult { task, key_updates })
+        Ok(TaskResult {
+            task,
+            key_updates,
+            changed,
+        })
     }
 
     /// Renumber a sibling list evenly (maintenance; also triggered automatically).
@@ -467,6 +503,96 @@ fn descendants(conn: &Connection, id: &str) -> Result<Vec<String>> {
     )?;
     let rows = stmt.query_map([id], |r| r.get::<_, String>(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Set one row's status, keeping `completed_at` stable for an already-done task.
+/// Returns whether anything was written.
+fn set_status(conn: &Connection, task: &mut Task, status: Status, now: &str) -> Result<bool> {
+    if task.status == status {
+        if status != Status::Done || task.completed_at.is_some() {
+            return Ok(false);
+        }
+    } else {
+        task.status = status;
+        task.completed_at = (status == Status::Done).then(|| now.to_string());
+    }
+    task.updated_at = now.to_string();
+    conn.execute(
+        "UPDATE tasks SET status = ?1, completed_at = ?2, updated_at = ?3 WHERE id = ?4",
+        params![
+            task.status.as_str(),
+            task.completed_at,
+            task.updated_at,
+            task.id
+        ],
+    )?;
+    Ok(true)
+}
+
+/// Completing a task completes its whole subtree: checking a parent must not
+/// leave stale, unchecked grandchildren behind.
+fn cascade_done(conn: &Connection, task: &Task, now: &str, changed: &mut Vec<Task>) -> Result<()> {
+    for id in descendants(conn, &task.id)? {
+        if id == task.id {
+            continue;
+        }
+        let mut child = get(conn, &id)?;
+        if set_status(conn, &mut child, Status::Done, now)? {
+            changed.push(child);
+        }
+    }
+    Ok(())
+}
+
+/// A parent with children is complete exactly when all of them are. Walk up
+/// after a child turns done, so finishing the last subtask closes the task.
+fn complete_ancestors(
+    conn: &Connection,
+    task: &Task,
+    now: &str,
+    changed: &mut Vec<Task>,
+) -> Result<()> {
+    let mut parent_id = task.parent_id.clone();
+    while let Some(pid) = parent_id {
+        let mut parent = get(conn, &pid)?;
+        if parent.status == Status::Done || !all_children_done(conn, &pid)? {
+            break;
+        }
+        set_status(conn, &mut parent, Status::Done, now)?;
+        changed.push(parent.clone());
+        parent_id = parent.parent_id;
+    }
+    Ok(())
+}
+
+/// Unchecking a child undoes the completion this cascade handed to its
+/// ancestors, so a done task never keeps an open subtask.
+fn reopen_ancestors(
+    conn: &Connection,
+    task: &Task,
+    now: &str,
+    changed: &mut Vec<Task>,
+) -> Result<()> {
+    let mut parent_id = task.parent_id.clone();
+    while let Some(pid) = parent_id {
+        let mut parent = get(conn, &pid)?;
+        if parent.status != Status::Done {
+            break;
+        }
+        set_status(conn, &mut parent, Status::Todo, now)?;
+        changed.push(parent.clone());
+        parent_id = parent.parent_id;
+    }
+    Ok(())
+}
+
+fn all_children_done(conn: &Connection, parent_id: &str) -> Result<bool> {
+    let (total, done): (i64, i64) = conn.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(status = 'done'), 0) FROM tasks WHERE parent_id = ?1",
+        [parent_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(total > 0 && total == done)
 }
 
 fn is_descendant(conn: &Connection, ancestor: &str, candidate: &str) -> Result<bool> {
@@ -732,9 +858,9 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(done.status, Status::Done);
-        assert!(done.completed_at.is_some());
-        assert_eq!(done.due_date.as_deref(), Some("2030-01-02"));
+        assert_eq!(done.task.status, Status::Done);
+        assert!(done.task.completed_at.is_some());
+        assert_eq!(done.task.due_date.as_deref(), Some("2030-01-02"));
         let cleared = db
             .update_task(
                 &a.id,
@@ -744,8 +870,8 @@ mod tests {
                 },
             )
             .unwrap();
-        assert!(cleared.due_date.is_none());
-        assert_eq!(cleared.status, Status::Done);
+        assert!(cleared.task.due_date.is_none());
+        assert_eq!(cleared.task.status, Status::Done);
         assert!(db
             .update_task(
                 &a.id,
@@ -873,6 +999,73 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(same.completed_at.as_deref(), Some(first_done.as_str()));
+        assert_eq!(same.task.completed_at.as_deref(), Some(first_done.as_str()));
+    }
+
+    #[test]
+    fn completion_cascades_down_and_up() {
+        let db = Db::open_in_memory().unwrap();
+        let parent = db.create_task(input("parent")).unwrap().task;
+        let child = |title: &str, parent_id: &str| CreateTaskInput {
+            title: title.into(),
+            parent_id: Some(parent_id.to_string()),
+            ..Default::default()
+        };
+        let a = db.create_task(child("a", &parent.id)).unwrap().task;
+        let b = db.create_task(child("b", &parent.id)).unwrap().task;
+        let aa = db.create_task(child("a.1", &a.id)).unwrap().task;
+        let set = |status: Status| UpdateTaskInput {
+            status: Some(Some(status)),
+            ..Default::default()
+        };
+
+        // Completing a closes its own subtree but not the parent: b is open.
+        let r = db.update_task(&a.id, set(Status::Done)).unwrap();
+        assert_eq!(r.task.status, Status::Done);
+        assert_eq!(db.get_task(&aa.id).unwrap().status, Status::Done);
+        assert!(r.changed.iter().any(|t| t.id == aa.id));
+        assert_eq!(db.get_task(&parent.id).unwrap().status, Status::Todo);
+
+        // Completing the last open child completes the parent.
+        let r = db.update_task(&b.id, set(Status::Done)).unwrap();
+        let p = db.get_task(&parent.id).unwrap();
+        assert_eq!(p.status, Status::Done);
+        assert!(p.completed_at.is_some());
+        assert!(r.changed.iter().any(|t| t.id == parent.id));
+
+        // Unchecking a child reopens the parent that completion closed.
+        let r = db.update_task(&b.id, set(Status::Todo)).unwrap();
+        let p = db.get_task(&parent.id).unwrap();
+        assert_eq!(p.status, Status::Todo);
+        assert!(p.completed_at.is_none());
+        assert!(r.changed.iter().any(|t| t.id == parent.id));
+
+        // Completing the parent completes every descendant; unchecking it
+        // leaves the children's own progress alone.
+        db.update_task(&parent.id, set(Status::Done)).unwrap();
+        for id in [&a.id, &b.id, &aa.id] {
+            assert_eq!(db.get_task(id).unwrap().status, Status::Done);
+        }
+        db.update_task(&parent.id, set(Status::Todo)).unwrap();
+        assert_eq!(db.get_task(&b.id).unwrap().status, Status::Done);
+
+        // Adding or moving an open task under a completed parent reopens it, so
+        // a done parent never sits above an open subtask.
+        db.update_task(&parent.id, set(Status::Done)).unwrap();
+        let late = db.create_task(child("late", &parent.id)).unwrap();
+        assert_eq!(db.get_task(&parent.id).unwrap().status, Status::Todo);
+        assert!(late.changed.iter().any(|t| t.id == parent.id));
+
+        db.update_task(&parent.id, set(Status::Done)).unwrap();
+        let stray = db.create_task(input("stray")).unwrap().task;
+        let moved = db
+            .move_task(MoveTaskInput {
+                id: stray.id,
+                new_parent_id: Some(parent.id.clone()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(db.get_task(&parent.id).unwrap().status, Status::Todo);
+        assert!(moved.changed.iter().any(|t| t.id == parent.id));
     }
 }

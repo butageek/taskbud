@@ -9,6 +9,7 @@ import type {
   Task,
   TaskResult,
   UpdateTaskInput,
+  UpdateTaskResult,
   UpdateView,
 } from "./types";
 import { errorMessage } from "./utils.ts";
@@ -25,7 +26,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 export const api = {
   listTasks: (includeArchived = false) => call<Task[]>("list_tasks", { includeArchived }),
   createTask: (input: CreateTaskInput) => call<TaskResult>("create_task", { input }),
-  updateTask: (id: string, patch: UpdateTaskInput) => call<Task>("update_task", { id, patch }),
+  updateTask: (id: string, patch: UpdateTaskInput) => call<UpdateTaskResult>("update_task", { id, patch }),
   /** Returns the ids that were removed (task + descendants). */
   deleteTask: (id: string) => call<string[]>("delete_task", { id }),
   moveTask: (input: MoveTaskInput) => call<TaskResult>("move_task", { input }),

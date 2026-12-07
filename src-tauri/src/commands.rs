@@ -49,7 +49,7 @@ pub async fn update_task(
     state: State<'_, AppState>,
     id: String,
     patch: UpdateTaskInput,
-) -> Result<Task, CoreError> {
+) -> Result<UpdateTaskResult, CoreError> {
     state.db.update_task(&id, patch)
 }
 

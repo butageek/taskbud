@@ -142,6 +142,9 @@ export const useTasks = create<TasksState>((set, get) => ({
     const { byId, children } = get();
     const prev = byId[r.task.id];
     const nextById = { ...byId, [r.task.id]: r.task };
+    // Reopened ancestors (open task added under a done parent) land with the
+    // result, so the tree never shows a done parent over an open subtask.
+    for (const t of r.changed) nextById[t.id] = t;
     const nextChildren = { ...children };
     const oldKey = prev ? keyOf(prev.parentId) : keyOf(r.task.parentId);
     const newKey = keyOf(r.task.parentId);
@@ -240,8 +243,14 @@ export const useTasks = create<TasksState>((set, get) => ({
     set((s) => ({ byId: { ...s.byId, [id]: next } }));
     try {
       const saved = await api.updateTask(id, patch);
-      set((s) => ({ byId: { ...s.byId, [id]: saved } }));
-      return saved;
+      set((s) => {
+        const byId = { ...s.byId, [saved.task.id]: saved.task };
+        // Completion also touches the subtree and ancestors; apply them in the
+        // same frame as the task itself so progress chips never trail behind.
+        for (const t of saved.changed) byId[t.id] = t;
+        return { byId };
+      });
+      return saved.task;
     } catch (e) {
       // Only restore `prev` if no newer optimistic update superseded `next`.
       if (get().byId[id] === next) {
