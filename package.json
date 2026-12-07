@@ -1,7 +1,7 @@
 {
   "name": "taskbud",
   "private": true,
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Taskbud — fast hierarchical todo app with list/kanban/timeline views",
   "license": "MIT",
   "type": "module",
