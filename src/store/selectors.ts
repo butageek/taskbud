@@ -131,6 +131,49 @@ export function buildRows(
   return rows;
 }
 
+/**
+ * Ids of rows that belong in the Completed section. A row moves only when its
+ * whole top-level task tree is done, so reopening a parent keeps its completed
+ * subtasks beside it instead of splitting the family across two sections.
+ */
+export function completedRowIds(
+  rows: TreeRow[],
+  byId: Record<string, Task>,
+  children: Record<string, string[]>,
+): Set<string> {
+  const subtreeDone = new Map<string, boolean>();
+  const done = (id: string): boolean => {
+    const cached = subtreeDone.get(id);
+    if (cached !== undefined) return cached;
+    const t = byId[id];
+    const ok = Boolean(t && t.status === "done" && (children[id] ?? []).every(done));
+    subtreeDone.set(id, ok);
+    return ok;
+  };
+  const top = (id: string): string => {
+    let cur = id;
+    let parent = byId[cur]?.parentId ?? null;
+    while (parent) {
+      cur = parent;
+      parent = byId[cur]?.parentId ?? null;
+    }
+    return cur;
+  };
+  const roots = new Map<string, boolean>();
+  const out = new Set<string>();
+  for (const r of rows) {
+    if (!r.matchesFilter) continue;
+    const root = top(r.task.id);
+    let ok = roots.get(root);
+    if (ok === undefined) {
+      ok = done(root);
+      roots.set(root, ok);
+    }
+    if (ok) out.add(r.task.id);
+  }
+  return out;
+}
+
 /** Root-level tasks (for the board when subtasks are hidden). */
 export function useBoardTasks(): Task[] {
   const showSubtasks = useUi((s) => s.showSubtasksOnBoard);

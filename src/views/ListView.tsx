@@ -16,7 +16,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "../components/Toaster";
 import { FILTER_LABEL, type Task, type TreeRow } from "../lib/types";
 import { matchShortcut } from "../lib/utils";
-import { useDescendants, useVisibleRows } from "../store/selectors";
+import { completedRowIds, useDescendants, useVisibleRows } from "../store/selectors";
 import { useTasks } from "../store/tasks";
 import { useUi } from "../store/ui";
 import { type DropPos, type RowActions, TaskRow } from "./TaskRow";
@@ -159,35 +159,21 @@ export function ListView() {
 
   const completedOpen = !collapsed[COMPLETED_ID];
 
-  // Only fully completed subtrees move: a done row kept as a dimmed ancestor of
-  // open work (Show completed off), or a legacy done parent with open children,
-  // must stay next to those children.
-  const subtreeDone = useMemo(() => {
-    const memo = new Map<string, boolean>();
-    const check = (id: string): boolean => {
-      const cached = memo.get(id);
-      if (cached !== undefined) return cached;
-      const t = byId[id];
-      const ok = Boolean(t && t.status === "done" && (children[id] ?? []).every(check));
-      memo.set(id, ok);
-      return ok;
-    };
-    return check;
-  }, [byId, children]);
-  const isCompletedRow = useCallback(
-    (r: TreeRow) => r.matchesFilter && subtreeDone(r.task.id),
-    [subtreeDone],
-  );
-  const completedCount = useMemo(() => treeRows.filter(isCompletedRow).length, [treeRows, isCompletedRow]);
+  // A family moves together: only a top-level task whose whole tree is done
+  // belongs in Completed. If the parent is reopened (or a subtask is un-ticked,
+  // which reopens the parent), its still-completed subtasks stay beside it —
+  // completed subtasks never split away from an active parent.
+  const completedRows = useMemo(() => completedRowIds(treeRows, byId, children), [treeRows, byId, children]);
+  const completedCount = completedRows.size;
 
   // Done tasks collect at the bottom under their own header; the Completed
   // filter is already that section, so it renders without a second header.
   const displayRows = useMemo(() => {
     if (filter === "completed" || completedCount === 0) return treeRows;
-    const active = treeRows.filter((r) => !isCompletedRow(r));
-    const done = treeRows.filter(isCompletedRow);
+    const active = treeRows.filter((r) => !completedRows.has(r.task.id));
+    const done = treeRows.filter((r) => completedRows.has(r.task.id));
     return [...active, completedHeaderRow(), ...(completedOpen ? done : [])];
-  }, [treeRows, filter, completedCount, completedOpen, isCompletedRow]);
+  }, [treeRows, filter, completedCount, completedOpen, completedRows]);
 
   const toggleCompleted = useCallback(() => toggleCollapsed(COMPLETED_ID), [toggleCollapsed]);
 
@@ -239,13 +225,12 @@ export function ListView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, virtualizer.scrollToIndex, virtualizer.getVirtualItems, indexOf]);
 
-  // Selecting or focusing a done task should reveal the completed section it lives in.
+  // Selecting or focusing a done task in the completed section reveals it.
   useEffect(() => {
     const id = selectedId ?? focusedId;
     if (!id) return;
-    const t = byId[id];
-    if (t?.status === "done" && collapsed[COMPLETED_ID]) setCollapsed([COMPLETED_ID], false);
-  }, [selectedId, focusedId, byId, collapsed, setCollapsed]);
+    if (completedRows.has(id) && collapsed[COMPLETED_ID]) setCollapsed([COMPLETED_ID], false);
+  }, [selectedId, focusedId, completedRows, collapsed, setCollapsed]);
 
   // A draft can be created from the Add task button below the completed section;
   // scroll back up to where it actually landed.

@@ -16,8 +16,9 @@ Capture a thought in a hotkey and work with it in **List**, **Board** (kanban) o
   siblings/subtasks, Tab/Shift+Tab to indent/outdent, drag any row to reorder or nest — drag it
   right to indent under the row above, left to outdent.
 - **Tree-aware completion** — a parent row shows its subtask progress; completing the last subtask
-  completes the parent, and completing a parent completes its whole subtree. Done tasks collect in
-  a collapsible **Completed** section at the bottom of the List view.
+  completes the parent, and completing a parent completes its whole subtree. Fully completed task
+  trees collect in a collapsible **Completed** section at the bottom of the List view; reopening any
+  part of a tree keeps the rest beside it instead of splitting the family.
 - **AI provider settings** — preconfigure OpenAI, Anthropic, Ollama, LM Studio or any
   OpenAI-compatible endpoint for upcoming AI features. Keys live in the OS keychain
   (Windows Credential Manager), never in the webview.

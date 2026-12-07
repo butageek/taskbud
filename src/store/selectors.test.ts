@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Task } from "../lib/types.ts";
-import { buildRows, matchesFilter } from "./selectors.ts";
+import { buildRows, completedRowIds, matchesFilter } from "./selectors.ts";
 
 function task(id: string, parentId: string | null, orderKey: string, extra: Partial<Task> = {}): Task {
   return {
@@ -99,6 +99,28 @@ test("showCompleted=false hides done leaves; done parents stay as dimmed ancesto
     noKids.map((r) => r.task.id),
     ["a", "a1", "a1a", "b"],
   );
+});
+
+test("completedRowIds moves whole trees, never a subtask of an open parent", () => {
+  // a2 is done but sits under an open parent: it must stay inline.
+  const rows = buildRows(byId, children, "all", true, {});
+  assert.deepEqual([...completedRowIds(rows, byId, children)], []);
+
+  // A fully done top-level tree moves as a unit.
+  const doneTree = {
+    ...byId,
+    d: task("d", null, "W", { status: "done" }),
+    d1: task("d1", "d", "U", { status: "done" }),
+    d2: task("d2", "d", "V", { status: "done" }),
+  };
+  const ch = { ...children, root: ["a", "b", "d"], d: ["d1", "d2"] };
+  const all = buildRows(doneTree, ch, "all", true, {});
+  assert.deepEqual([...completedRowIds(all, doneTree, ch)].sort(), ["d", "d1", "d2"]);
+
+  // Reopening the root pulls the whole family back out of Completed.
+  const reopened = { ...doneTree, d: { ...doneTree.d, status: "todo" as const } };
+  const rows2 = buildRows(reopened, ch, "all", true, {});
+  assert.deepEqual([...completedRowIds(rows2, reopened, ch)], []);
 });
 
 test("matchesFilter basics", () => {
