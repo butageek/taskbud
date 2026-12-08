@@ -92,7 +92,7 @@ export function TaskCheckbox({
       )}
     >
       <StatusIcon
-        key={pop}
+        key={`icon-${pop}`}
         status={status}
         size={size}
         className={cn(
@@ -102,7 +102,7 @@ export function TaskCheckbox({
       />
       {pop > 0 && status === "done" ? (
         <span
-          key={pop}
+          key={`burst-${pop}`}
           aria-hidden
           className="pointer-events-none absolute inset-0 animate-check-burst rounded-full border border-success opacity-0"
         />

@@ -24,6 +24,8 @@ import { useTasks } from "../store/tasks";
 import { useUi } from "../store/ui";
 
 const COLUMN_W = 280;
+/** How long a moved card keeps its post-move highlight. */
+const FLASH_MS = 1500;
 
 export function KanbanView() {
   const tasks = useBoardTasks();
@@ -40,6 +42,10 @@ export function KanbanView() {
   const boardRef = useRef<HTMLDivElement>(null);
   const [dragSettling, setDragSettling] = useState(false);
   const settleTimer = useRef<number | null>(null);
+  const [flashing, setFlashing] = useState<Map<string, number>>(new Map());
+  const flashNonce = useRef(0);
+  const flashTimers = useRef(new Map<string, number>());
+  const previousStatus = useRef(new Map(tasks.map((t) => [t.id, t.status])));
 
   // Cards carry their column in the key: a status change re-parents the card
   // into another column, which is exactly the move worth animating.
@@ -52,9 +58,63 @@ export function KanbanView() {
   useEffect(
     () => () => {
       if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
+      for (const t of flashTimers.current.values()) window.clearTimeout(t);
     },
     [],
   );
+
+  // A card that changes column should keep a highlight after it lands. During
+  // a drag the overlay is the feedback, so only baseline the new statuses.
+  useEffect(() => {
+    const next = new Map(tasks.map((t) => [t.id, t.status]));
+    if (activeId) {
+      previousStatus.current = next;
+      return;
+    }
+    const moved = [...next]
+      .filter(([id, status]) => {
+        const before = previousStatus.current.get(id);
+        return before !== undefined && before !== status;
+      })
+      .map(([id]) => id);
+    previousStatus.current = next;
+    if (!moved.length) return;
+
+    const movedSet = new Set(moved);
+    const top = moved.filter((id) => {
+      let parent = byId[id]?.parentId ?? null;
+      while (parent) {
+        if (movedSet.has(parent)) return false;
+        parent = byId[parent]?.parentId ?? null;
+      }
+      return true;
+    });
+    if (!top.length) return;
+
+    const entries = top.map((id) => {
+      flashNonce.current += 1;
+      return [id, flashNonce.current] as const;
+    });
+    setFlashing((prev) => {
+      const nextSet = new Map(prev);
+      for (const [id, nonce] of entries) nextSet.set(id, nonce);
+      return nextSet;
+    });
+    for (const [id, nonce] of entries) {
+      const existing = flashTimers.current.get(id);
+      if (existing !== undefined) window.clearTimeout(existing);
+      const timer = window.setTimeout(() => {
+        flashTimers.current.delete(id);
+        setFlashing((prev) => {
+          if (prev.get(id) !== nonce) return prev;
+          const nextSet = new Map(prev);
+          nextSet.delete(id);
+          return nextSet;
+        });
+      }, FLASH_MS);
+      flashTimers.current.set(id, timer);
+    }
+  }, [tasks, activeId, byId]);
 
   const settleFlip = () => {
     if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
@@ -164,6 +224,7 @@ export function KanbanView() {
               key={status}
               status={status}
               tasks={tasks.filter((t) => t.status === status)}
+              flashing={flashing}
               activeId={activeId}
               selectedId={selectedId}
               onSelect={select}
@@ -205,6 +266,7 @@ export function KanbanView() {
 function Column({
   status,
   tasks,
+  flashing,
   activeId,
   selectedId,
   onSelect,
@@ -212,6 +274,7 @@ function Column({
 }: {
   status: Status;
   tasks: Task[];
+  flashing: Map<string, number>;
   activeId: string | null;
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -248,6 +311,7 @@ function Column({
               task={t}
               selected={t.id === selectedId}
               dragging={t.id === activeId}
+              flash={flashing.get(t.id)}
               onClick={onSelect}
             />
           ))}
@@ -266,11 +330,13 @@ function SortableCard({
   task,
   selected,
   dragging,
+  flash,
   onClick,
 }: {
   task: Task;
   selected: boolean;
   dragging: boolean;
+  flash?: number;
   onClick: (id: string) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -284,7 +350,13 @@ function SortableCard({
       {...attributes}
       {...listeners}
     >
-      <Card task={task} selected={selected} dragging={isDragging || dragging} onClick={onClick} />
+      <Card
+        task={task}
+        selected={selected}
+        dragging={isDragging || dragging}
+        flash={flash}
+        onClick={onClick}
+      />
     </div>
   );
 }
@@ -293,12 +365,14 @@ function Card({
   task,
   selected,
   dragging,
+  flash,
   onClick,
   overlay,
 }: {
   task: Task;
   selected: boolean;
   dragging?: boolean;
+  flash?: number;
   onClick: (id: string) => void;
   overlay?: boolean;
 }) {
@@ -311,12 +385,19 @@ function Card({
       data-flip={overlay ? undefined : task.id}
       onClick={() => onClick(task.id)}
       className={cn(
-        "focus-ring group flex w-full flex-col items-stretch gap-1.5 rounded-lg border bg-bg p-2.5 text-left shadow-sm transition-shadow hover:shadow-pop",
+        "focus-ring group relative flex w-full flex-col items-stretch gap-1.5 overflow-hidden rounded-lg border bg-bg p-2.5 text-left shadow-sm transition-shadow hover:shadow-pop",
         selected ? "border-accent ring-1 ring-accent/30" : "border-line",
         dragging && "rotate-[1.5deg] opacity-80 shadow-pop",
         overlay && "w-[248px] shadow-pop",
       )}
     >
+      {flash ? (
+        <span
+          key={flash}
+          aria-hidden
+          className="pointer-events-none absolute inset-0 animate-row-flash rounded-lg border-l-2 border-accent bg-accent-soft opacity-0"
+        />
+      ) : null}
       <div className="flex items-start gap-2">
         <StatusIcon status={task.status} size="sm" className="mt-0.5" />
         <span

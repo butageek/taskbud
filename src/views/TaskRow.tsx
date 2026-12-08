@@ -41,6 +41,8 @@ interface TaskRowProps {
   dropPos: DropPos;
   dragging: boolean;
   truncateTitle: boolean;
+  /** Nonce for the post-move wash; a new value restarts the animation. */
+  flash?: number;
   overlay?: boolean;
   /** Decorative copy for a departure animation: not a drop target or FLIP item. */
   ghost?: boolean;
@@ -71,6 +73,7 @@ export const TaskRow = ({
   dropPos,
   dragging,
   truncateTitle,
+  flash,
   overlay = false,
   ghost = false,
   actions,
@@ -113,6 +116,13 @@ export const TaskRow = ({
       )}
       style={{ paddingLeft: padLeft }}
     >
+      {flash ? (
+        <span
+          key={flash}
+          aria-hidden
+          className="pointer-events-none absolute inset-0 animate-row-flash rounded-md border-l-2 border-accent bg-accent-soft opacity-0"
+        />
+      ) : null}
       {/* indent guides */}
       {Array.from({ length: row.depth }).map((_, i) => (
         <span

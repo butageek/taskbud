@@ -25,8 +25,14 @@ import { useUi } from "../store/ui";
 import { type DropPos, type RowActions, TaskRow } from "./TaskRow";
 
 const ROW_H = 34;
+/** Height of the separator inserted between top-level task groups. */
+const SEP_H = 8;
 const DRAFT_ID = "__draft__";
 const COMPLETED_ID = "__completed__";
+/** How long a departed row ghosts before removal (matches the CSS animation). */
+const DEPARTING_MS = 580;
+/** How long a row keeps its post-move highlight. */
+const FLASH_MS = 1500;
 
 interface Draft {
   key: number;
@@ -258,22 +264,36 @@ export function ListView() {
   const previousLayout = useRef(new Map<string, RenderedRow>());
   const departingTimers = useRef(new Set<number>());
   const ghostNonce = useRef(0);
+  const [flashing, setFlashing] = useState<Map<string, number>>(new Map());
+  const flashNonce = useRef(0);
+  const flashTimers = useRef(new Map<string, number>());
   useLayoutEffect(() => {
     const current = new Map<string, RenderedRow>();
     for (const vi of virtualItems) {
       const row = displayRows[vi.index];
-      if (row) {
-        current.set(row.task.id, {
-          row,
-          startY: vi.start,
-          subtreeDone: subtreeDone(row.task.id),
-          rootDone: rootDone(row.task.id),
-        });
-      }
+      if (!row) continue;
+      const previousRow = vi.index > 0 ? displayRows[vi.index - 1] : undefined;
+      const separated =
+        !isHeader(row) && row.depth === 0 && previousRow !== undefined && !isHeader(previousRow);
+      current.set(row.task.id, {
+        row,
+        // The separator is rendered above the row inside VirtualRow, so the
+        // task itself starts 8px below the virtualizer's `start`.
+        startY: vi.start + (separated ? SEP_H : 0),
+        subtreeDone: subtreeDone(row.task.id),
+        rootDone: rootDone(row.task.id),
+      });
     }
     const changed: { id: string; prev: RenderedRow; task: Task }[] = [];
+    const shifted: string[] = [];
     for (const [id, prev] of previousLayout.current) {
-      if (current.has(id)) continue;
+      const now = current.get(id);
+      if (now) {
+        // Still on screen: a change in Completed membership is a move worth
+        // highlighting once it lands.
+        if (prev.rootDone !== now.rootDone) shifted.push(id);
+        continue;
+      }
       const task = byId[id];
       if (!task) continue;
       if (prev.subtreeDone !== subtreeDone(id) || prev.rootDone !== rootDone(id)) {
@@ -281,6 +301,45 @@ export function ListView() {
       }
     }
     previousLayout.current = current;
+
+    // Only the row that actually changed group flashes; descendants that moved
+    // with their parent should not light up one by one.
+    const shiftedSet = new Set(shifted);
+    const movedRows = shifted.filter((id) => {
+      let parent = byId[id]?.parentId ?? null;
+      while (parent) {
+        if (shiftedSet.has(parent)) return false;
+        parent = byId[parent]?.parentId ?? null;
+      }
+      return true;
+    });
+    if (movedRows.length) {
+      // A fresh nonce per move restarts the CSS animation even when the same
+      // row is toggled again before its previous flash has faded.
+      const entries = movedRows.map((id) => {
+        flashNonce.current += 1;
+        return [id, flashNonce.current] as const;
+      });
+      setFlashing((prev) => {
+        const next = new Map(prev);
+        for (const [id, nonce] of entries) next.set(id, nonce);
+        return next;
+      });
+      for (const [id, nonce] of entries) {
+        const existing = flashTimers.current.get(id);
+        if (existing !== undefined) window.clearTimeout(existing);
+        const timer = window.setTimeout(() => {
+          flashTimers.current.delete(id);
+          setFlashing((prev) => {
+            if (prev.get(id) !== nonce) return prev;
+            const next = new Map(prev);
+            next.delete(id);
+            return next;
+          });
+        }, FLASH_MS);
+        flashTimers.current.set(id, timer);
+      }
+    }
 
     // A whole completed family leaves together; animate its topmost row only.
     // Rows hidden under an ancestor that is still on screen just collapsed.
@@ -312,12 +371,13 @@ export function ListView() {
       departingTimers.current.delete(timer);
       const keys = new Set(ghosts.map((g) => g.key));
       setDeparting((d) => d.filter((g) => !keys.has(g.key)));
-    }, 240);
+    }, DEPARTING_MS);
     departingTimers.current.add(timer);
   });
   useEffect(
     () => () => {
       for (const t of departingTimers.current) window.clearTimeout(t);
+      for (const t of flashTimers.current.values()) window.clearTimeout(t);
     },
     [],
   );
@@ -875,6 +935,7 @@ export function ListView() {
                     dropPos={dropTarget?.id === row.task.id ? dropTarget.pos : null}
                     dragging={row.task.id === activeId}
                     truncateTitle={detailOpen}
+                    flash={flashing.get(row.task.id)}
                     completedHeader={
                       isHeader(row) ? { open: completedOpen, count: completedCount } : undefined
                     }
@@ -905,6 +966,7 @@ export function ListView() {
                       dropPos={null}
                       dragging={false}
                       truncateTitle={detailOpen}
+                      flash={1}
                       actions={actions}
                       onRowKeyDown={() => {}}
                       onDraftCommit={() => {}}
@@ -979,6 +1041,7 @@ interface VirtualRowProps {
   dropPos: DropPos;
   dragging: boolean;
   truncateTitle: boolean;
+  flash?: number;
   separated?: boolean;
   completedHeader?: { open: boolean; count: number };
   onToggleCompleted: () => void;
@@ -1010,7 +1073,7 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
         setDropRef(el);
       }}
       data-index={p.index}
-      className="absolute left-0 w-full"
+      className={cn("absolute left-0 w-full", p.completedHeader && "z-10")}
       style={{ transform: `translateY(${p.startY}px)` }}
     >
       {p.separated ? (
@@ -1021,10 +1084,9 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
       {p.completedHeader ? (
         <button
           type="button"
-          data-flip={COMPLETED_ID}
           onClick={p.onToggleCompleted}
           aria-expanded={p.completedHeader.open}
-          className="focus-ring flex h-[38px] w-full items-center gap-2 rounded-md border-t border-line px-2 text-[11px] font-medium uppercase tracking-wide text-muted hover:bg-hover hover:text-ink-2"
+          className="focus-ring flex h-[38px] w-full items-center gap-2 rounded-md border-t border-line bg-bg px-2 text-[11px] font-medium uppercase tracking-wide text-muted hover:bg-hover hover:text-ink-2"
         >
           <ChevronRight
             className={cn(
@@ -1049,6 +1111,7 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
           dropPos={p.dropPos}
           dragging={p.dragging}
           truncateTitle={p.truncateTitle}
+          flash={p.flash}
           actions={p.actions}
           onRowKeyDown={p.onRowKeyDown}
           onDraftCommit={p.onDraftCommit}

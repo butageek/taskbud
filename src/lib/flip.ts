@@ -1,9 +1,9 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
-const DURATION = 240;
-const EASING = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+const DURATION = 600;
+const EASING = "cubic-bezier(0.4, 0, 0.2, 1)";
 /** How long a removed item's last spot is usable for a re-entry flight. */
-const MEMORY_MS = 800;
+const MEMORY_MS = 1200;
 const FLIP_ID = "taskbud-flip";
 
 interface Spot {
@@ -126,7 +126,7 @@ export function useFlip(container: RefObject<HTMLElement | null>, layoutKey: str
       // Items that appear because of a layout change (new task, expanded
       // section, filter change) fade in; scroll remounts never get here.
       for (const node of entering) {
-        const fade = node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: "ease-out" });
+        const fade = node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
         fade.id = FLIP_ID;
       }
     }
