@@ -17,6 +17,7 @@ import { filterCounts } from "../store/selectors";
 import { useTasks } from "../store/tasks";
 import { useUi } from "../store/ui";
 import { updateNeedsAttention, useUpdate } from "../store/update";
+import { AnimatedCount } from "./AnimatedCount";
 import { Tooltip } from "./ui/tooltip";
 
 const FILTERS: { id: FilterId; icon: typeof Inbox }[] = [
@@ -113,7 +114,9 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
             >
               <Icon className={cn("size-4", active ? "text-ink" : "text-muted")} strokeWidth={1.75} />
               <span className="truncate">{FILTER_LABEL[id]}</span>
-              {counts[id] ? <span className="ml-auto text-[11px] text-muted tnum">{counts[id]}</span> : null}
+              {counts[id] ? (
+                <AnimatedCount value={counts[id]} className="ml-auto text-[11px] text-muted tnum" />
+              ) : null}
             </button>
           );
         })}

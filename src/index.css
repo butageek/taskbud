@@ -104,6 +104,11 @@
   --animate-fade-in: fade-in 140ms ease-out;
   --animate-overlay-in: overlay-in 180ms ease-out;
   --animate-slide-in-right: slide-in-right 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-check-pop: check-pop 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-check-burst: check-burst 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-count-in: count-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-row-leave-up: row-leave-up 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  --animate-row-leave-down: row-leave-down 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 @keyframes pop-in {
@@ -142,6 +147,59 @@
   to {
     transform: none;
     opacity: 1;
+  }
+}
+
+/* Completion feedback: a satisfying squash on the tick plus a ring that
+   expands out of the checkbox. The ring keeps opacity-0 as its resting state
+   so it cannot linger after the animation ends. */
+@keyframes check-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(0.82);
+  }
+  75% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes check-burst {
+  from {
+    transform: scale(0.9);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+@keyframes count-in {
+  from {
+    opacity: 0.35;
+    transform: translateY(3px) scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Virtualized rows that regroup outside the rendered window have no target to
+   fly to; the old row ghosts in the direction of its new group and fades. */
+@keyframes row-leave-up {
+  to {
+    transform: translateY(-28px);
+    opacity: 0;
+  }
+}
+@keyframes row-leave-down {
+  to {
+    transform: translateY(28px);
+    opacity: 0;
   }
 }
 
@@ -249,4 +307,21 @@ textarea.autogrow {
   --normal-bg: #252525;
   --normal-border: #3b3b3b;
   --normal-text: var(--ink);
+}
+
+/* Motion is feedback, not decoration: users who ask for less of it still get
+   every state change, just without the travel. Keep this last so it wins. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: a reduced-motion reset must beat utility transitions */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: see above */
+    animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: see above */
+    transition-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: see above */
+    scroll-behavior: auto !important;
+  }
 }

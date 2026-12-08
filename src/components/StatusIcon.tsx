@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { PRIORITY_LABEL, type Priority, STATUS_LABEL, type Status } from "../lib/types";
 import { cn } from "../lib/utils";
 
@@ -30,7 +31,7 @@ export function StatusIcon({
       role="img"
       aria-label={STATUS_LABEL[status]}
       className={cn(
-        "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border-[1.5px]",
+        "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border-[1.5px] transition-[background-color,border-color] duration-150",
         SIZE[size],
         className,
       )}
@@ -64,6 +65,17 @@ export function TaskCheckbox({
   className?: string;
   label?: string;
 }) {
+  // Status can change from anywhere (this click, a parent's cascade, the detail
+  // pane), so celebrate the transition here rather than on mount: a completed
+  // row that merely scrolls into view must not pop again.
+  const [pop, setPop] = useState(0);
+  const previous = useRef(status);
+  useEffect(() => {
+    if (previous.current === status) return;
+    previous.current = status;
+    setPop((n) => n + 1);
+  }, [status]);
+
   return (
     <button
       type="button"
@@ -75,15 +87,26 @@ export function TaskCheckbox({
         else onToggle();
       }}
       className={cn(
-        "focus-ring group/checkbox inline-flex shrink-0 cursor-pointer items-center justify-center rounded",
+        "focus-ring group/checkbox relative inline-flex shrink-0 cursor-pointer items-center justify-center rounded",
         className,
       )}
     >
       <StatusIcon
+        key={pop}
         status={status}
         size={size}
-        className="transition-transform group-hover/checkbox:scale-110 group-active/checkbox:scale-95"
+        className={cn(
+          "transition-transform group-hover/checkbox:scale-110 group-active/checkbox:scale-95",
+          pop > 0 && "animate-check-pop",
+        )}
       />
+      {pop > 0 && status === "done" ? (
+        <span
+          key={pop}
+          aria-hidden
+          className="pointer-events-none absolute inset-0 animate-check-burst rounded-full border border-success opacity-0"
+        />
+      ) : null}
     </button>
   );
 }

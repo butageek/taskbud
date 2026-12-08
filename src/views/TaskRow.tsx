@@ -1,5 +1,5 @@
 import type { DraggableSyntheticListeners } from "@dnd-kit/core";
-import { ChevronDown, ChevronRight, GripVertical, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, GripVertical, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { DateChip } from "../components/DateChip";
 import { InlineTitle } from "../components/InlineTitle";
@@ -42,6 +42,8 @@ interface TaskRowProps {
   dragging: boolean;
   truncateTitle: boolean;
   overlay?: boolean;
+  /** Decorative copy for a departure animation: not a drop target or FLIP item. */
+  ghost?: boolean;
   actions: RowActions;
   onRowKeyDown: (row: TreeRow, e: ReactKeyboardEvent<HTMLDivElement>) => void;
   onDraftCommit: (
@@ -70,6 +72,7 @@ export const TaskRow = ({
   dragging,
   truncateTitle,
   overlay = false,
+  ghost = false,
   actions,
   onRowKeyDown,
   onDraftCommit,
@@ -102,7 +105,7 @@ export const TaskRow = ({
       ref={setDragRef}
       {...dragProps}
       className={cn(
-        "group/row relative flex min-h-[34px] w-full items-center gap-1.5 rounded-md pr-2 transition-colors",
+        "group/row relative flex min-h-[34px] w-full items-center gap-1.5 rounded-md pr-2 transition-[background-color,padding-left] duration-200",
         selected && !overlay && "bg-active",
         !selected && !overlay && "hover:bg-hover",
         dragging && "opacity-30",
@@ -114,7 +117,7 @@ export const TaskRow = ({
       {Array.from({ length: row.depth }).map((_, i) => (
         <span
           key={i}
-          className="pointer-events-none absolute inset-y-1 w-px bg-line"
+          className="pointer-events-none absolute inset-y-1 w-px bg-line transition-[left] duration-200"
           style={{ left: BASE + 6 + i * INDENT + 7 }}
         />
       ))}
@@ -152,7 +155,9 @@ export const TaskRow = ({
           className="focus-ring flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted hover:bg-active hover:text-ink"
           aria-label="Toggle subtasks"
         >
-          {row.expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+          <ChevronRight
+            className={cn("size-3.5 transition-transform duration-150", row.expanded && "rotate-90")}
+          />
         </button>
       ) : (
         <span className="size-5 shrink-0" />
@@ -303,6 +308,7 @@ export const TaskRow = ({
         registerRowRef?.(task.id, el);
       }}
       data-row-id={task.id}
+      data-flip={ghost ? undefined : task.id}
       tabIndex={-1}
       onClick={(e) => {
         e.stopPropagation();

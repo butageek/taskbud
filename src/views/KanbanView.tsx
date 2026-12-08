@@ -11,10 +11,12 @@ import {
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Plus } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatedCount } from "../components/AnimatedCount";
 import { DateChip } from "../components/DateChip";
 import { PriorityFlag, StatusIcon } from "../components/StatusIcon";
 import { toast } from "../components/Toaster";
+import { useFlip } from "../lib/flip";
 import { STATUS_LABEL, STATUSES, type Status, type Task } from "../lib/types";
 import { cn } from "../lib/utils";
 import { useBoardTasks, useChildProgress, useTask } from "../store/selectors";
@@ -35,6 +37,33 @@ export function KanbanView() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const startColumn = useRef<Status | null>(null);
   const lastColumn = useRef<Status | null>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const [dragSettling, setDragSettling] = useState(false);
+  const settleTimer = useRef<number | null>(null);
+
+  // Cards carry their column in the key: a status change re-parents the card
+  // into another column, which is exactly the move worth animating.
+  const flipKey = useMemo(() => tasks.map((t) => `${t.status}:${t.id}`).join("|"), [tasks]);
+  // dnd-kit owns card transforms while a drag is live; only replay layout
+  // changes made outside a drag (status select, detail pane). Keep FLIP off
+  // for one sortable transition after the drop, then take a fresh baseline.
+  useFlip(boardRef, flipKey, !activeId && !dragSettling);
+
+  useEffect(
+    () => () => {
+      if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
+    },
+    [],
+  );
+
+  const settleFlip = () => {
+    if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
+    setDragSettling(true);
+    settleTimer.current = window.setTimeout(() => {
+      settleTimer.current = null;
+      setDragSettling(false);
+    }, 260);
+  };
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
@@ -44,6 +73,11 @@ export function KanbanView() {
   const onDragStart = (e: DragStartEvent) => {
     const id = String(e.active.id);
     const col = columnOf(id);
+    if (settleTimer.current !== null) {
+      window.clearTimeout(settleTimer.current);
+      settleTimer.current = null;
+    }
+    setDragSettling(false);
     setActiveId(id);
     startColumn.current = col;
     lastColumn.current = col;
@@ -67,6 +101,7 @@ export function KanbanView() {
     const src = activeId;
     const orig = startColumn.current;
     setActiveId(null);
+    settleFlip();
     startColumn.current = null;
     lastColumn.current = null;
     if (src && orig && byId[src]?.status !== orig) {
@@ -77,6 +112,7 @@ export function KanbanView() {
   const onDragEnd = (e: DragEndEvent) => {
     const src = activeId;
     setActiveId(null);
+    settleFlip();
     startColumn.current = null;
     lastColumn.current = null;
     if (!src || !e.over) return;
@@ -121,7 +157,7 @@ export function KanbanView() {
       onDragEnd={onDragEnd}
       onDragCancel={onDragCancel}
     >
-      <div className="h-full overflow-x-auto overflow-y-hidden">
+      <div ref={boardRef} className="h-full overflow-x-auto overflow-y-hidden">
         <div className="flex h-full min-w-max items-stretch gap-4 px-6 py-4">
           {STATUSES.map((status) => (
             <Column
@@ -188,7 +224,7 @@ function Column({
       <header className="flex h-9 items-center gap-2 px-1">
         <StatusIcon status={status} size="sm" />
         <span className="text-[13px] font-semibold text-ink">{STATUS_LABEL[status]}</span>
-        <span className="tnum text-[11px] text-muted">{tasks.length}</span>
+        <AnimatedCount value={tasks.length} className="tnum text-[11px] text-muted" />
         <button
           type="button"
           onClick={onAdd}
@@ -272,6 +308,7 @@ function Card({
   return (
     <button
       type="button"
+      data-flip={overlay ? undefined : task.id}
       onClick={() => onClick(task.id)}
       className={cn(
         "focus-ring group flex w-full flex-col items-stretch gap-1.5 rounded-lg border bg-bg p-2.5 text-left shadow-sm transition-shadow hover:shadow-pop",
@@ -304,7 +341,7 @@ function Card({
           >
             <span className="h-1.5 w-12 overflow-hidden rounded-full bg-active">
               <span
-                className="block h-full rounded-full bg-accent"
+                className="block h-full rounded-full bg-accent transition-[width] duration-300"
                 style={{ width: `${(progress.done / progress.total) * 100}%` }}
               />
             </span>

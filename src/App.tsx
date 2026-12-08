@@ -124,7 +124,7 @@ export function App() {
               </div>
             ) : null}
             {loaded ? (
-              <div className="absolute inset-0">
+              <div key={view} className="absolute inset-0 animate-fade-in">
                 <Suspense fallback={null}>
                   {view === "list" ? <ListView /> : null}
                   {view === "board" ? <KanbanView /> : null}

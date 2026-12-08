@@ -10,13 +10,15 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AnimatedCount } from "../components/AnimatedCount";
 import { type ContextMenuTarget, TaskContextMenu } from "../components/TaskContextMenu";
 import { toast } from "../components/Toaster";
+import { useFlip } from "../lib/flip";
 import { FILTER_LABEL, type Task, type TreeRow } from "../lib/types";
-import { matchShortcut } from "../lib/utils";
+import { cn, matchShortcut } from "../lib/utils";
 import { completedRowIds, useDescendants, useVisibleRows } from "../store/selectors";
 import { useTasks } from "../store/tasks";
 import { useUi } from "../store/ui";
@@ -32,6 +34,22 @@ interface Draft {
   afterId: string | null;
   beforeId: string | null;
   initial: string;
+}
+
+/** A row that left the rendered window because its status changed group. */
+interface Departing {
+  key: string;
+  row: TreeRow;
+  startY: number;
+  up: boolean;
+}
+
+/** Where a row was last rendered, and which group it belonged to. */
+interface RenderedRow {
+  row: TreeRow;
+  startY: number;
+  subtreeDone: boolean;
+  rootDone: boolean;
 }
 
 type DraftKey = "enter" | "blur" | "escape" | "tab" | "shift-tab" | "backspace-empty";
@@ -110,6 +128,7 @@ export function ListView() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuTarget | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; pos: Exclude<DropPos, null> } | null>(null);
+  const [departing, setDeparting] = useState<Departing[]>([]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef(new Map<string, HTMLElement>());
@@ -198,6 +217,110 @@ export function ListView() {
     getItemKey: (i) => displayRows[i]?.task.id ?? i,
   });
   const virtualItems = virtualizer.getVirtualItems();
+
+  // Identity + depth is all that decides a row's position; status edits that
+  // keep a task in place must not re-measure or re-animate the whole list.
+  const flipKey = useMemo(() => displayRows.map((r) => `${r.task.id}:${r.depth}`).join("|"), [displayRows]);
+  useFlip(scrollRef, flipKey);
+
+  // A row belongs to Completed only when its whole subtree is done. That is
+  // the group membership to compare when a row vanishes; the task's own status
+  // may already have flipped on the optimistic update before the cascade lands.
+  const subtreeDone = useMemo(() => {
+    const memo = new Map<string, boolean>();
+    const visit = (id: string): boolean => {
+      const cached = memo.get(id);
+      if (cached !== undefined) return cached;
+      const task = byId[id];
+      const done = Boolean(task && task.status === "done" && (children[id] ?? []).every(visit));
+      memo.set(id, done);
+      return done;
+    };
+    return visit;
+  }, [byId, children]);
+
+  const rootDone = useCallback(
+    (id: string) => {
+      let root = id;
+      let parent = byId[root]?.parentId ?? null;
+      while (parent) {
+        root = parent;
+        parent = byId[root]?.parentId ?? null;
+      }
+      return subtreeDone(root);
+    },
+    [byId, subtreeDone],
+  );
+
+  // When a completed task's destination is scrolled out of the virtual window
+  // there is no new row to FLIP. Let the old row fly off toward the group it
+  // joined instead: a departure is still a move the user should see.
+  const previousLayout = useRef(new Map<string, RenderedRow>());
+  const departingTimers = useRef(new Set<number>());
+  const ghostNonce = useRef(0);
+  useLayoutEffect(() => {
+    const current = new Map<string, RenderedRow>();
+    for (const vi of virtualItems) {
+      const row = displayRows[vi.index];
+      if (row) {
+        current.set(row.task.id, {
+          row,
+          startY: vi.start,
+          subtreeDone: subtreeDone(row.task.id),
+          rootDone: rootDone(row.task.id),
+        });
+      }
+    }
+    const changed: { id: string; prev: RenderedRow; task: Task }[] = [];
+    for (const [id, prev] of previousLayout.current) {
+      if (current.has(id)) continue;
+      const task = byId[id];
+      if (!task) continue;
+      if (prev.subtreeDone !== subtreeDone(id) || prev.rootDone !== rootDone(id)) {
+        changed.push({ id, prev, task });
+      }
+    }
+    previousLayout.current = current;
+
+    // A whole completed family leaves together; animate its topmost row only.
+    // Rows hidden under an ancestor that is still on screen just collapsed.
+    const missing = new Set(changed.map((c) => c.id));
+    const hasVisibleAncestor = (id: string): boolean => {
+      let parent = byId[id]?.parentId ?? null;
+      while (parent) {
+        if (current.has(parent)) return true;
+        parent = byId[parent]?.parentId ?? null;
+      }
+      return false;
+    };
+    const leaving = changed.filter(
+      ({ id, prev }) => !missing.has(prev.row.task.parentId ?? "") && !hasVisibleAncestor(id),
+    );
+    if (!leaving.length) return;
+
+    const ghosts = leaving.map(({ id, prev, task }) => {
+      ghostNonce.current += 1;
+      return {
+        key: `${id}:${ghostNonce.current}`,
+        row: { ...prev.row, task },
+        startY: prev.startY,
+        up: prev.rootDone,
+      };
+    });
+    setDeparting((d) => [...d, ...ghosts]);
+    const timer = window.setTimeout(() => {
+      departingTimers.current.delete(timer);
+      const keys = new Set(ghosts.map((g) => g.key));
+      setDeparting((d) => d.filter((g) => !keys.has(g.key)));
+    }, 240);
+    departingTimers.current.add(timer);
+  });
+  useEffect(
+    () => () => {
+      for (const t of departingTimers.current) window.clearTimeout(t);
+    },
+    [],
+  );
 
   const indexOf = useCallback(
     (id: string | null) => (id ? displayRows.findIndex((r) => r.task.id === id) : -1),
@@ -764,6 +887,31 @@ export function ListView() {
                   />
                 );
               })}
+              {departing.map((g) => (
+                <div
+                  key={g.key}
+                  aria-hidden
+                  inert
+                  className="pointer-events-none absolute left-0 top-0 z-20 w-full"
+                  style={{ transform: `translateY(${g.startY}px)` }}
+                >
+                  <div className={g.up ? "animate-row-leave-up" : "animate-row-leave-down"}>
+                    <TaskRow
+                      ghost
+                      row={g.row}
+                      selected={false}
+                      focused={false}
+                      dimmed={false}
+                      dropPos={null}
+                      dragging={false}
+                      truncateTitle={detailOpen}
+                      actions={actions}
+                      onRowKeyDown={() => {}}
+                      onDraftCommit={() => {}}
+                    />
+                  </div>
+                </div>
+              ))}
             </div>
             {!isEmpty ? (
               <button
@@ -873,19 +1021,22 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
       {p.completedHeader ? (
         <button
           type="button"
+          data-flip={COMPLETED_ID}
           onClick={p.onToggleCompleted}
           aria-expanded={p.completedHeader.open}
           className="focus-ring flex h-[38px] w-full items-center gap-2 rounded-md border-t border-line px-2 text-[11px] font-medium uppercase tracking-wide text-muted hover:bg-hover hover:text-ink-2"
         >
-          {p.completedHeader.open ? (
-            <ChevronDown className="size-3.5 shrink-0" />
-          ) : (
-            <ChevronRight className="size-3.5 shrink-0" />
-          )}
+          <ChevronRight
+            className={cn(
+              "size-3.5 shrink-0 transition-transform duration-150",
+              p.completedHeader.open && "rotate-90",
+            )}
+          />
           Completed
-          <span className="tnum rounded bg-muted-bg px-1.5 py-0.5 text-[10px] normal-case tracking-normal text-ink-2">
-            {p.completedHeader.count}
-          </span>
+          <AnimatedCount
+            value={p.completedHeader.count}
+            className="tnum rounded bg-muted-bg px-1.5 py-0.5 text-[10px] normal-case tracking-normal text-ink-2"
+          />
         </button>
       ) : (
         <TaskRow
@@ -913,7 +1064,7 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
 
 function EmptyState({ hotkey, filtered, onAdd }: { hotkey: string; filtered: boolean; onAdd: () => void }) {
   return (
-    <div className="flex flex-col items-center justify-center py-24 text-center">
+    <div className="flex animate-fade-in flex-col items-center justify-center py-24 text-center">
       <img src="/app-icon.png" alt="" className="size-14 opacity-90" draggable={false} />
       <div className="mt-4 text-[15px] font-semibold text-ink">
         {filtered ? "Nothing matches this view" : "Nothing here yet"}

@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { addDays, format } from "date-fns";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DateChip } from "../components/DateChip";
@@ -353,7 +353,9 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
             className="focus-ring flex size-5 shrink-0 items-center justify-center rounded text-muted hover:bg-active hover:text-ink"
             aria-label="Toggle subtasks"
           >
-            {p.row.expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+            <ChevronRight
+              className={cn("size-3.5 transition-transform duration-150", p.row.expanded && "rotate-90")}
+            />
           </button>
         ) : (
           <span className="size-5 shrink-0" />
@@ -383,14 +385,14 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
             {own ? (
               <>
                 <div
-                  className="w-1.5 cursor-ew-resize rounded-l-md opacity-0 transition-opacity group-hover/bar:opacity-100"
+                  className="w-1.5 cursor-ew-resize rounded-l-md opacity-0 transition-[opacity,background-color] duration-200 group-hover/bar:opacity-100"
                   style={{ backgroundColor: color }}
                   onPointerDown={onPointerDown("start")}
                   title="Resize start"
                 />
                 <div
                   className={cn(
-                    "flex h-full min-w-0 flex-1 items-center justify-center rounded-md px-1 text-[10.5px] font-medium text-white shadow-sm",
+                    "flex h-full min-w-0 flex-1 items-center justify-center rounded-md px-1 text-[10.5px] font-medium text-white shadow-sm transition-colors duration-300",
                     barDays === 1 ? "rounded-full" : "",
                   )}
                   style={{ backgroundColor: color, cursor: preview ? "grabbing" : "grab" }}
@@ -401,7 +403,7 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
                   ) : null}
                 </div>
                 <div
-                  className="w-1.5 cursor-ew-resize rounded-r-md opacity-0 transition-opacity group-hover/bar:opacity-100"
+                  className="w-1.5 cursor-ew-resize rounded-r-md opacity-0 transition-[opacity,background-color] duration-200 group-hover/bar:opacity-100"
                   style={{ backgroundColor: color }}
                   onPointerDown={onPointerDown("end")}
                   title="Resize end"
@@ -410,15 +412,15 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
             ) : (
               <div className="relative h-full w-full" title="Summary of subtasks">
                 <div
-                  className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 rounded-full"
+                  className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 rounded-full transition-colors duration-300"
                   style={{ backgroundColor: color }}
                 />
                 <div
-                  className="absolute inset-y-0 left-0 w-1 rounded-l-sm"
+                  className="absolute inset-y-0 left-0 w-1 rounded-l-sm transition-colors duration-300"
                   style={{ backgroundColor: color }}
                 />
                 <div
-                  className="absolute inset-y-0 right-0 w-1 rounded-r-sm"
+                  className="absolute inset-y-0 right-0 w-1 rounded-r-sm transition-colors duration-300"
                   style={{ backgroundColor: color }}
                 />
                 <div className="absolute inset-0 cursor-grab" />
