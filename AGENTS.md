@@ -108,15 +108,38 @@ installer is the upgrader**; the app's "Install update" only runs `tools/install
 
 1. Bump the version in **both** `Cargo.toml` (`[workspace.package] version`) and `package.json`
    — `tauri.conf.json` reads its version from `package.json`. Run `cargo update -w --offline` so
-   `Cargo.lock` follows. Run the commands above.
-2. Commit. Tag an **annotated** `vX.Y.Z` whose message is the release notes, written for the
-   user. The workflow refuses a tag message under 80 bytes, or one identical to the commit
-   message.
+   `Cargo.lock` follows, and update the two root `"version"` lines in `package-lock.json`. Run
+   the commands above.
+2. Commit. Tag an **annotated** `vX.Y.Z` whose message is the release notes, written strictly in
+   categorized changelog format (see *Release notes* below). Always pass `--cleanup=verbatim` so
+   git does not strip Markdown `###` headings as comments (e.g.
+   `git tag -a vX.Y.Z --cleanup=verbatim -F -`). The workflow refuses a tag message under 80 bytes
+   or one identical to the commit message.
 3. `git push origin main && git push origin vX.Y.Z`. CI and Release run in parallel; watch with
    `gh run watch <id> --repo butageek/taskbud --exit-status`.
 4. Verify the artefact, not just the green check: `releases/latest` resolves to the tag; the
    zip matches `SHA256SUMS.txt`; `python3 tools/check_dll_imports.py <exe>` passes; the exe
    embeds every file of `dist/` by name.
+
+### Release notes format
+
+Release notes must only list what changed since the previous tag, grouped under Markdown level-3
+category headings:
+
+- `### Added` — new features or capabilities
+- `### Changed` — behaviour, UI, or UX updates to existing features
+- `### Fixed` — bug fixes
+- `### Removed` — removed features or behaviours
+
+Rules:
+- Include **only** the categories that apply to the release — omit empty sections.
+- No title line, prose intro, summary paragraph, or marketing filler — start directly with the
+  first `### <Category>` heading.
+- Write concise, factual, user-facing bullet points describing what changed.
+- Always pass `--cleanup=verbatim` when creating the annotated tag; without it, `git tag` strips
+  lines starting with `#` and drops every category heading.
+- To fix notes on an already-published release, use `gh release edit <tag> --notes ...` instead of
+  force-pushing the tag — pushing any `v*` tag retriggers `release.yml` and marks it `latest`.
 
 ## Rules that are load-bearing — do not undo
 
