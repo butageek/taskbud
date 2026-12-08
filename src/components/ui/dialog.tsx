@@ -16,10 +16,10 @@ export function DialogContent({
 }: RadixDialog.DialogContentProps & { hideClose?: boolean }) {
   return (
     <RadixDialog.Portal>
-      <RadixDialog.Overlay className="fixed inset-0 z-40 bg-black/30 animate-overlay-in dark:bg-black/50" />
+      <RadixDialog.Overlay className="fixed inset-0 z-40 bg-black/30 data-[state=open]:animate-overlay-in data-[state=closed]:animate-overlay-out dark:bg-black/50" />
       <RadixDialog.Content
         className={cn(
-          "fixed left-1/2 top-[12vh] z-50 w-[92vw] max-w-lg -translate-x-1/2 rounded-xl border border-line bg-bg p-0 shadow-dialog outline-none animate-pop-in",
+          "fixed left-1/2 top-[12vh] z-50 w-[92vw] max-w-lg -translate-x-1/2 rounded-xl border border-line bg-bg p-0 shadow-dialog outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out",
           className,
         )}
         {...props}

@@ -1,10 +1,11 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
-const DURATION = 600;
-const EASING = "cubic-bezier(0.4, 0, 0.2, 1)";
+const EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 /** How long a removed item's last spot is usable for a re-entry flight. */
 const MEMORY_MS = 1200;
 const FLIP_ID = "taskbud-flip";
+/** Flights farther than this lift above stationary neighbors while gliding. */
+const ELEVATE_DISTANCE = 36;
 
 interface Spot {
   x: number;
@@ -28,24 +29,32 @@ function contentSpot(el: HTMLElement, at: number): Spot {
   return { x, y, at };
 }
 
+function runningFlights(el: HTMLElement): Animation[] {
+  return el.getAnimations().filter((a) => a.id === FLIP_ID);
+}
+
 function cancelFlights(el: HTMLElement) {
-  for (const a of el.getAnimations()) {
-    if (a.id === FLIP_ID) a.cancel();
-  }
+  for (const a of runningFlights(el)) a.cancel();
+}
+
+/** Distance-scaled duration: short nudges feel snappy, long jumps stay readable. */
+function flightDuration(dx: number, dy: number): number {
+  const dist = Math.hypot(dx, dy);
+  return Math.round(Math.min(540, Math.max(240, 210 + Math.sqrt(dist) * 14)));
 }
 
 /**
  * FLIP ("first, last, invert, play") for keyed items in a container.
  *
  * Every animated element carries `data-flip="<id>"`. When `layoutKey` changes
- * the items may have moved: each one is inverted to its previous spot and
- * played home on the compositor, so a task visibly travels when completion
- * regroups it instead of teleporting. Scroll-only renders take a cheap path
- * (record newly mounted virtual rows, animate nothing), because content
- * positions do not change while scrolling.
+ * the items may have moved: each one is inverted to its previous spot (or its
+ * live mid-flight visual spot if interrupted) and played home on the
+ * compositor, so tasks visibly travel when regrouped, reordered, or toggled.
+ * Scroll-only renders take a cheap path (record newly mounted virtual rows,
+ * animate nothing), because content positions do not change while scrolling.
  *
- * Kept dependency-free on purpose: the app only needs a translate, and WAAPI
- * animates that off the main thread and cancels cleanly.
+ * Kept dependency-free on purpose: the app only needs transforms/opacity, and
+ * WAAPI animates those off the main thread and cancels cleanly.
  */
 export function useFlip(container: RefObject<HTMLElement | null>, layoutKey: string, enabled = true) {
   const spots = useRef(new Map<string, Spot>());
@@ -91,9 +100,17 @@ export function useFlip(container: RefObject<HTMLElement | null>, layoutKey: str
       return;
     }
 
-    // A new layout is about to be animated: drop old flights first so the
-    // rects below describe where items live, not where an animation left them.
-    for (const node of nodes) cancelFlights(node);
+    // Capture live mid-flight visual spots before cancelling running flights so
+    // rapid interactions seamlessly redirect mid-air instead of teleporting.
+    const liveVisual = new Map<string, Spot>();
+    for (const node of nodes) {
+      const id = node.dataset.flip;
+      const active = runningFlights(node);
+      if (id && active.length > 0) {
+        liveVisual.set(id, contentSpot(node, now));
+      }
+      for (const a of active) a.cancel();
+    }
 
     const next = new Map<string, Spot>();
     const moved: { node: HTMLElement; from: Spot; to: Spot }[] = [];
@@ -103,11 +120,11 @@ export function useFlip(container: RefObject<HTMLElement | null>, layoutKey: str
       if (!id) continue;
       const to = contentSpot(node, now);
       next.set(id, to);
-      const from = spots.current.get(id);
+      const from = liveVisual.get(id) ?? spots.current.get(id);
       // A row that was on screen last pass has a valid spot no matter how long
       // the app has been idle; only a row returning from absence needs the
       // freshness window.
-      const valid = from && (lastIds.current.has(id) || now - from.at <= MEMORY_MS);
+      const valid = from && (liveVisual.has(id) || lastIds.current.has(id) || now - from.at <= MEMORY_MS);
       if (valid) moved.push({ node, from, to });
       else entering.push(node);
     }
@@ -122,23 +139,56 @@ export function useFlip(container: RefObject<HTMLElement | null>, layoutKey: str
 
     const animate = enabled && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!animate) return;
-    if (!fresh) {
-      // Items that appear because of a layout change (new task, expanded
-      // section, filter change) fade in; scroll remounts never get here.
-      for (const node of entering) {
-        const fade = node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
-        fade.id = FLIP_ID;
-      }
+    if (!fresh && entering.length > 0) {
+      // Newly revealed items (new task, expanded subtree, filter change) unfold
+      // gently with a subtle downward slide and light stagger for small batches.
+      const stagger = entering.length <= 10;
+      entering.forEach((node, idx) => {
+        if (node.dataset.flipEnter === "none") return;
+        const delay = stagger ? Math.min(idx, 6) * 20 : 0;
+        const enter = node.animate(
+          [
+            { opacity: 0, transform: "translateY(-7px)" },
+            { opacity: 1, transform: "translateY(0)" },
+          ],
+          { duration: 230, delay, easing: EASING, fill: delay > 0 ? "backwards" : "none" },
+        );
+        enter.id = FLIP_ID;
+      });
     }
     for (const { node, from, to } of moved) {
       const dx = from.x - to.x;
       const dy = from.y - to.y;
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+      const duration = flightDuration(dx, dy);
+      const elevate = Math.hypot(dx, dy) >= ELEVATE_DISTANCE;
+      const layer = elevate ? (node.closest<HTMLElement>("[data-flip-layer]") ?? node) : null;
+      if (layer) layer.style.zIndex = "25";
+
       const flight = node.animate(
         [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }],
-        { duration: DURATION, easing: EASING },
+        { duration, easing: EASING },
       );
       flight.id = FLIP_ID;
+      if (layer) {
+        const clear = () => {
+          if (layer.style.zIndex === "25") layer.style.zIndex = "";
+        };
+        flight.onfinish = clear;
+        flight.oncancel = clear;
+      }
     }
   });
+
+  // Clean up any lingering flights when unmounting.
+  useLayoutEffect(
+    () => () => {
+      const root = container.current;
+      if (!root) return;
+      for (const node of root.querySelectorAll<HTMLElement>("[data-flip]")) {
+        cancelFlights(node);
+      }
+    },
+    [container],
+  );
 }

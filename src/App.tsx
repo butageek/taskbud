@@ -36,7 +36,6 @@ export function App() {
   const [loadNonce, setLoadNonce] = useState(0);
   useAppInit(setLoadError);
   const view = useUi((s) => s.view);
-  const detailOpen = useUi((s) => s.detailOpen);
   const setPrefs = useUi((s) => s.setPrefs);
 
   useEffect(() => {
@@ -70,7 +69,7 @@ export function App() {
         setPalette(true);
         return;
       }
-      if (matchShortcut(e, "q", { alt: true })) {
+      if (useUi.getState().hotkey.toLowerCase() === "alt+q" && matchShortcut(e, "q", { alt: true })) {
         e.preventDefault();
         setCapture(true);
         return;
@@ -124,7 +123,7 @@ export function App() {
               </div>
             ) : null}
             {loaded ? (
-              <div key={view} className="absolute inset-0 animate-fade-in">
+              <div key={view} className="absolute inset-0 animate-fade-up">
                 <Suspense fallback={null}>
                   {view === "list" ? <ListView /> : null}
                   {view === "board" ? <KanbanView /> : null}
@@ -134,7 +133,7 @@ export function App() {
             ) : null}
           </div>
         </main>
-        {detailOpen ? <DetailPanel /> : null}
+        <DetailPanel />
       </div>
 
       <CommandPalette />
@@ -150,10 +149,11 @@ export function App() {
 }
 
 function BootSkeleton() {
+  const widths = [72, 48, 96, 60, 84, 52, 40];
   return (
     <div className="absolute inset-0 animate-pulse px-6 py-4">
-      {[72, 48, 96, 60, 84, 52, 40].map((w, i) => (
-        <div key={i} className="flex h-9 items-center gap-3" style={{ paddingLeft: (i % 3) * 24 }}>
+      {widths.map((w, i) => (
+        <div key={w} className="flex h-9 items-center gap-3" style={{ paddingLeft: (i % 3) * 24 }}>
           <div className="size-[18px] rounded-full bg-muted-bg" />
           <div className="h-3.5 rounded bg-muted-bg" style={{ width: `${w}px` }} />
         </div>

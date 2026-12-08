@@ -155,6 +155,7 @@ export function CommandPalette() {
     ...results.map((t) => ({ kind: "task" as const, key: t.id, task: t })),
     ...filteredCommands.map((c) => ({ kind: "command" as const, key: c.id, command: c })),
   ];
+  const safeActive = items.length > 0 ? Math.min(active, items.length - 1) : 0;
 
   const runItem = (item: (typeof items)[number] | undefined) => {
     if (!item) return;
@@ -196,19 +197,22 @@ export function CommandPalette() {
           <input
             ref={inputRef}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActive(0);
+            }}
             placeholder="Search tasks or type a command…"
             className="h-full flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted"
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") {
                 e.preventDefault();
-                setActive((a) => Math.min(items.length - 1, a + 1));
+                setActive(Math.min(Math.max(0, items.length - 1), safeActive + 1));
               } else if (e.key === "ArrowUp") {
                 e.preventDefault();
-                setActive((a) => Math.max(0, a - 1));
+                setActive(Math.max(0, safeActive - 1));
               } else if (e.key === "Enter") {
                 e.preventDefault();
-                runItem(items[active]);
+                runItem(items[safeActive]);
               }
             }}
           />
@@ -220,7 +224,7 @@ export function CommandPalette() {
           ) : null}
           {items.map((item, i) => {
             const task = item.task;
-            const isActive = i === active;
+            const isActive = i === safeActive;
             return (
               <button
                 key={item.key}
@@ -229,7 +233,7 @@ export function CommandPalette() {
                 onMouseMove={() => setActive(i)}
                 onClick={() => runItem(item)}
                 className={cn(
-                  "flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px]",
+                  "flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] transition-colors duration-100",
                   isActive ? "bg-hover" : "",
                 )}
               >

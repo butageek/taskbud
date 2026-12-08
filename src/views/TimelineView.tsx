@@ -4,9 +4,12 @@ import { ChevronRight } from "lucide-react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DateChip } from "../components/DateChip";
+import { SegmentedControl } from "../components/SegmentedControl";
 import { TaskCheckbox } from "../components/StatusIcon";
 import { toast } from "../components/Toaster";
-import { dayDiff, daysInRange, formatDue, fromISO, isWeekend, monthBands, today, toISO } from "../lib/dates";
+import { useTodayIso } from "../hooks/useToday";
+import { dayDiff, daysInRange, formatDue, fromISO, isWeekend, monthBands, toISO } from "../lib/dates";
+import { useFlip } from "../lib/flip";
 import type { GanttZoom, Task, TreeRow } from "../lib/types";
 import { cn } from "../lib/utils";
 import { useVisibleRows } from "../store/selectors";
@@ -74,7 +77,7 @@ export function TimelineView() {
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const todayIso = toISO(today());
+  const todayIso = useTodayIso();
   const days = useMemo(
     () =>
       daysInRange(
@@ -99,35 +102,51 @@ export function TimelineView() {
   });
   const virtualItems = virtualizer.getVirtualItems();
 
+  const flipKey = useMemo(() => rows.map((r) => `${r.task.id}:${r.depth}`).join("|"), [rows]);
+  useFlip(scrollRef, flipKey);
+
+  const scrollToToday = useCallback(
+    (smooth: boolean) => {
+      const el = scrollRef.current;
+      if (!el) return;
+      const target = Math.max(0, LEFT_W + xOf(todayIso) - Math.max(160, (el.clientWidth - LEFT_W) / 2.5));
+      el.scrollTo({ left: target, behavior: smooth ? "smooth" : "auto" });
+    },
+    [xOf, todayIso],
+  );
+
   // Center the viewport on today (once) and whenever the zoom changes.
   useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const target = LEFT_W + xOf(todayIso) - Math.max(160, (el.clientWidth - LEFT_W) / 2.5);
-    el.scrollLeft = Math.max(0, target);
-  }, [xOf, todayIso]);
+    scrollToToday(false);
+  }, [scrollToToday]);
 
   const bands = useMemo(() => monthBands(days), [days]);
+  const zoomOptions = useMemo(
+    () => (Object.keys(ZOOM) as GanttZoom[]).map((z) => ({ id: z, label: ZOOM[z].label })),
+    [],
+  );
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line px-4 text-[12px] text-ink-2">
         <span className="font-medium text-ink">Timeline</span>
         <span className="text-muted">· drag a bar to move, drag its ends to resize</span>
-        <div className="ml-auto flex items-center rounded-md bg-muted-bg p-0.5">
-          {(Object.keys(ZOOM) as GanttZoom[]).map((z) => (
-            <button
-              key={z}
-              type="button"
-              onClick={() => setPrefs({ ganttZoom: z })}
-              className={cn(
-                "focus-ring h-6 rounded px-2 text-[11.5px] font-medium",
-                zoom === z ? "bg-raised text-ink shadow-sm" : "text-ink-2 hover:text-ink",
-              )}
-            >
-              {ZOOM[z].label}
-            </button>
-          ))}
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => scrollToToday(true)}
+            className="focus-ring h-7 cursor-pointer rounded-md border border-line bg-bg px-2 text-[11.5px] font-medium text-ink-2 transition-[color,background-color,border-color,transform] duration-150 hover:border-line-strong hover:bg-hover hover:text-ink active:scale-[0.97]"
+          >
+            Today
+          </button>
+          <SegmentedControl
+            value={zoom}
+            options={zoomOptions}
+            onChange={(z) => setPrefs({ ganttZoom: z })}
+            ariaLabel="Timeline zoom"
+            className="rounded-md"
+            buttonClassName="h-6 px-2 text-[11.5px]"
+          />
         </div>
       </div>
       <div ref={scrollRef} className="relative flex-1 overflow-auto">
@@ -273,7 +292,9 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
   const done = task.status === "done";
   const own = Boolean(task.startDate || task.dueDate);
   const [preview, setPreview] = useState<Range | null>(null);
-  const dragRef = useRef<{ mode: "move" | "start" | "end"; x0: number; r0: Range } | null>(null);
+  const dragRef = useRef<{ mode: "move" | "start" | "end"; x0: number; r0: Range; moved: boolean } | null>(
+    null,
+  );
 
   const bar = preview ?? p.range;
   const barLeft = bar ? p.xOf(bar.start) : 0;
@@ -285,24 +306,42 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
     e.preventDefault();
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    dragRef.current = { mode, x0: e.clientX, r0: { ...p.range } };
-    p.onSelect(task.id);
+    dragRef.current = { mode, x0: e.clientX, r0: { ...p.range }, moved: false };
   };
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const d = dragRef.current;
     if (!d) return;
-    const delta = Math.round((e.clientX - d.x0) / p.dayW);
-    const start = toISO(addDays(fromISO(d.r0.start) as Date, delta));
-    const end = toISO(addDays(fromISO(d.r0.end) as Date, delta));
-    if (d.mode === "move") setPreview({ start, end });
-    else if (d.mode === "start")
-      setPreview(delta > dayDiff(d.r0.start, d.r0.end) ? null : { start, end: d.r0.end });
-    else setPreview(delta < -dayDiff(d.r0.start, d.r0.end) ? null : { start: d.r0.start, end });
+    const rawDx = e.clientX - d.x0;
+    if (Math.abs(rawDx) > 3) d.moved = true;
+    const delta = Math.round(rawDx / p.dayW);
+    const span = dayDiff(d.r0.start, d.r0.end);
+    if (d.mode === "move") {
+      const start = toISO(addDays(fromISO(d.r0.start) as Date, delta));
+      const end = toISO(addDays(fromISO(d.r0.end) as Date, delta));
+      setPreview({ start, end });
+    } else if (d.mode === "start") {
+      const clamped = Math.min(delta, span);
+      const start = toISO(addDays(fromISO(d.r0.start) as Date, clamped));
+      setPreview({ start, end: d.r0.end });
+    } else {
+      const clamped = Math.max(delta, -span);
+      const end = toISO(addDays(fromISO(d.r0.end) as Date, clamped));
+      setPreview({ start: d.r0.start, end });
+    }
   };
   const onPointerUp = () => {
     const d = dragRef.current;
     dragRef.current = null;
-    if (!d || !preview || (preview.start === d.r0.start && preview.end === d.r0.end)) {
+    if (!d) {
+      setPreview(null);
+      return;
+    }
+    if (!d.moved) {
+      setPreview(null);
+      p.onSelect(task.id);
+      return;
+    }
+    if (!preview || (preview.start === d.r0.start && preview.end === d.r0.end)) {
       setPreview(null);
       return;
     }
@@ -331,6 +370,8 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
 
   return (
     <div
+      data-flip-layer
+      data-flip={task.id}
       className="absolute left-0 w-full"
       style={{ top: p.startY, height: ROW_H }}
       onClick={() => p.onSelect(task.id)}
@@ -338,7 +379,7 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
       {/* left: task cell */}
       <div
         className={cn(
-          "sticky left-0 z-10 flex h-full items-center gap-1.5 border-b border-r border-line bg-bg pr-2 transition-colors",
+          "sticky left-0 z-10 flex h-full items-center gap-1.5 border-b border-r border-line bg-bg pr-2 transition-[background-color,padding-left] duration-200",
           p.selected ? "bg-active" : "hover:bg-hover",
         )}
         style={{ width: LEFT_W, paddingLeft: 8 + p.row.depth * 20 }}
@@ -350,11 +391,14 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
               e.stopPropagation();
               p.onToggleCollapse(task.id);
             }}
-            className="focus-ring flex size-5 shrink-0 items-center justify-center rounded text-muted hover:bg-active hover:text-ink"
+            className="focus-ring flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted transition-colors duration-150 hover:bg-active hover:text-ink"
             aria-label="Toggle subtasks"
           >
             <ChevronRight
-              className={cn("size-3.5 transition-transform duration-150", p.row.expanded && "rotate-90")}
+              className={cn(
+                "size-3.5 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                p.row.expanded && "rotate-90",
+              )}
             />
           </button>
         ) : (
@@ -365,7 +409,12 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
           onToggle={() => p.onToggleDone(task.id)}
           onCycle={() => p.onCycleStatus(task.id)}
         />
-        <span className={cn("min-w-0 flex-1 truncate text-[12.5px]", done && "text-muted line-through")}>
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate text-[12.5px] transition-colors duration-200",
+            done && "text-muted line-through",
+          )}
+        >
           {task.title || "Untitled"}
         </span>
         {bar ? <DateChip date={bar.end} status={task.status} /> : null}
@@ -375,25 +424,37 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
       <div className="absolute inset-y-0" style={{ left: LEFT_W, width: p.timelineW }}>
         {bar ? (
           <div
-            className={cn("group/bar absolute inset-y-0 my-1.5 flex", own ? "" : "my-3")}
+            className={cn(
+              "group/bar absolute inset-y-0 my-1.5 flex",
+              own ? "" : "my-3",
+              !preview && "transition-[left,width] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)]",
+            )}
             style={{ left: barLeft, width: barWidth, zIndex: preview ? 30 : 5 }}
             onPointerDown={onPointerDown("move")}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
           >
+            {preview && label && labelEnd ? (
+              <div className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md border border-line-strong bg-ink px-1.5 py-0.5 text-[10px] font-medium text-bg shadow-pop animate-chip-in tnum">
+                {label === labelEnd ? label : `${label} → ${labelEnd}`}
+              </div>
+            ) : null}
             {own ? (
               <>
                 <div
-                  className="w-1.5 cursor-ew-resize rounded-l-md opacity-0 transition-[opacity,background-color] duration-200 group-hover/bar:opacity-100"
+                  className="w-1.5 cursor-ew-resize rounded-l-md opacity-0 transition-[opacity,background-color] duration-150 group-hover/bar:opacity-100"
                   style={{ backgroundColor: color }}
                   onPointerDown={onPointerDown("start")}
                   title="Resize start"
                 />
                 <div
                   className={cn(
-                    "flex h-full min-w-0 flex-1 items-center justify-center rounded-md px-1 text-[10.5px] font-medium text-white shadow-sm transition-colors duration-300",
+                    "flex h-full min-w-0 flex-1 items-center justify-center rounded-md px-1 text-[10.5px] font-medium text-white shadow-sm transition-[background-color,box-shadow,transform,filter] duration-200",
                     barDays === 1 ? "rounded-full" : "",
+                    preview
+                      ? "scale-y-110 shadow-pop brightness-105"
+                      : "group-hover/bar:brightness-105 group-hover/bar:shadow-pop",
                   )}
                   style={{ backgroundColor: color, cursor: preview ? "grabbing" : "grab" }}
                   title={label && labelEnd ? `${label} → ${labelEnd}` : undefined}
@@ -403,7 +464,7 @@ const TimelineRow = memo(function TimelineRow(p: TimelineRowProps) {
                   ) : null}
                 </div>
                 <div
-                  className="w-1.5 cursor-ew-resize rounded-r-md opacity-0 transition-[opacity,background-color] duration-200 group-hover/bar:opacity-100"
+                  className="w-1.5 cursor-ew-resize rounded-r-md opacity-0 transition-[opacity,background-color] duration-150 group-hover/bar:opacity-100"
                   style={{ backgroundColor: color }}
                   onPointerDown={onPointerDown("end")}
                   title="Resize end"

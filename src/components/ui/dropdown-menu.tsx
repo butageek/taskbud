@@ -12,7 +12,7 @@ export function DropdownContent({ className, children, ...props }: RadixMenu.Dro
       <RadixMenu.Content
         sideOffset={4}
         className={cn(
-          "z-50 min-w-44 rounded-lg border border-line bg-bg p-1 text-[13px] text-ink shadow-pop animate-pop-in",
+          "z-50 min-w-44 rounded-lg border border-line bg-bg p-1 text-[13px] text-ink shadow-pop data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out",
           className,
         )}
         {...props}

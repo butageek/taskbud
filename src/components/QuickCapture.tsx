@@ -8,6 +8,7 @@ import { revealTask } from "../store/navigation";
 import { useTask } from "../store/selectors";
 import { useTasks } from "../store/tasks";
 import { useUi } from "../store/ui";
+import { AnimatedCount } from "./AnimatedCount";
 import { PriorityFlag } from "./StatusIcon";
 import { toast } from "./Toaster";
 import { Dialog, DialogContent } from "./ui/dialog";
@@ -104,18 +105,24 @@ export function QuickCapture() {
           {parsed.title.trim() ? (
             <>
               {parsed.dueDate ? (
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-muted-bg px-2 py-1">
+                <span
+                  key={parsed.dueDate}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-muted-bg px-2 py-1 animate-chip-in"
+                >
                   <span className="size-1.5 rounded-full" style={{ background: "var(--info)" }} />
                   Due {formatDue(parsed.dueDate)}
                 </span>
               ) : null}
               {parsed.priority ? (
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-muted-bg px-2 py-1">
+                <span
+                  key={parsed.priority}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-muted-bg px-2 py-1 animate-chip-in"
+                >
                   <PriorityFlag priority={parsed.priority} />
                   {PRIORITY_LABEL[parsed.priority]}
                 </span>
               ) : null}
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-muted-bg px-2 py-1">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-muted-bg px-2 py-1 animate-chip-in">
                 <Inbox className="size-3" />
                 <Select value={parentChoice} onValueChange={setParentChoice}>
                   <SelectTrigger
@@ -155,7 +162,13 @@ export function QuickCapture() {
             <Kbd>Esc</Kbd> close
           </span>
           <span className="ml-auto">
-            {added ? `${added} added this session` : `Press ${hotkey} anywhere`}
+            {added ? (
+              <>
+                <AnimatedCount value={added} className="tnum font-medium text-ink-2" /> added this session
+              </>
+            ) : (
+              `Press ${hotkey} anywhere`
+            )}
           </span>
         </div>
       </DialogContent>

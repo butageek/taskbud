@@ -1,7 +1,8 @@
 import { CalendarRange, KanbanSquare, LayoutList, Search, Settings, SlidersHorizontal } from "lucide-react";
+import { useMemo } from "react";
 import { VIEW_LABEL, type ViewId } from "../lib/types";
-import { cn } from "../lib/utils";
 import { useUi } from "../store/ui";
+import { SegmentedControl, type SegmentOption } from "./SegmentedControl";
 import {
   DropdownCheckboxItem,
   DropdownContent,
@@ -28,37 +29,42 @@ export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const setPalette = (v: boolean) => useUi.setState({ paletteOpen: v });
   const setCapture = (v: boolean) => useUi.setState({ captureOpen: v });
 
+  const viewOptions = useMemo<SegmentOption<ViewId>[]>(
+    () =>
+      VIEWS.map(({ id, icon: Icon, shortcut }) => ({
+        id,
+        label: (
+          <>
+            <Icon className="size-3.5" strokeWidth={1.75} />
+            <span className="hidden sm:inline">{VIEW_LABEL[id]}</span>
+          </>
+        ),
+        wrap: (btn) => (
+          <Tooltip content={`${VIEW_LABEL[id]} view · ${shortcut}`} side="bottom">
+            {btn}
+          </Tooltip>
+        ),
+      })),
+    [],
+  );
+
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-bg px-3">
-      <div className="flex items-center rounded-lg bg-muted-bg p-0.5" role="tablist" aria-label="View">
-        {VIEWS.map(({ id, icon: Icon, shortcut }) => {
-          const active = view === id;
-          return (
-            <Tooltip key={id} content={`${VIEW_LABEL[id]} view · ${shortcut}`} side="bottom">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setPrefs({ view: id })}
-                className={cn(
-                  "focus-ring flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium transition-colors",
-                  active ? "bg-raised text-ink shadow-sm" : "text-ink-2 hover:text-ink",
-                )}
-              >
-                <Icon className="size-3.5" strokeWidth={1.75} />
-                <span className="hidden sm:inline">{VIEW_LABEL[id]}</span>
-              </button>
-            </Tooltip>
-          );
-        })}
-      </div>
+      <SegmentedControl
+        value={view}
+        options={viewOptions}
+        onChange={(id) => setPrefs({ view: id })}
+        asTabs
+        ariaLabel="View"
+        buttonClassName="h-7 px-2.5 text-[12.5px]"
+      />
 
       <div className="flex-1" />
 
       <button
         type="button"
         onClick={() => setPalette(true)}
-        className="focus-ring flex h-8 w-64 items-center gap-2 rounded-md border border-line bg-bg px-2.5 text-[12.5px] text-muted transition-colors hover:border-line-strong hover:text-ink-2"
+        className="focus-ring flex h-8 w-64 cursor-pointer items-center gap-2 rounded-md border border-line bg-bg px-2.5 text-[12.5px] text-muted transition-[border-color,color,transform] duration-150 hover:border-line-strong hover:text-ink-2 active:scale-[0.99]"
       >
         <Search className="size-3.5" />
         <span className="flex-1 truncate text-center whitespace-nowrap">Search or run a command</span>
@@ -70,7 +76,7 @@ export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="focus-ring flex size-8 items-center justify-center rounded-md text-ink-2 hover:bg-hover hover:text-ink"
+            className="focus-ring flex size-8 cursor-pointer items-center justify-center rounded-md text-ink-2 transition-[color,background-color,transform] duration-150 hover:bg-hover hover:text-ink active:scale-95"
             aria-label="Display options"
           >
             <SlidersHorizontal className="size-4" strokeWidth={1.75} />
@@ -103,7 +109,7 @@ export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       <button
         type="button"
         onClick={() => setCapture(true)}
-        className="focus-ring hidden h-8 items-center rounded-md bg-ink px-3 text-xs font-medium text-bg hover:bg-ink-2 md:flex"
+        className="focus-ring hidden h-8 cursor-pointer items-center rounded-md bg-ink px-3 text-xs font-medium text-bg transition-[background-color,transform] duration-150 hover:bg-ink-2 active:scale-[0.97] md:flex"
       >
         Add task
       </button>

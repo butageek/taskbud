@@ -15,7 +15,7 @@ export function SelectTrigger({
   return (
     <RadixSelect.Trigger
       className={cn(
-        "focus-ring flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-md border border-line bg-input px-2.5 text-ink data-[placeholder]:text-muted data-[state=open]:border-line-strong",
+        "focus-ring group flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-md border border-line bg-input px-2.5 text-ink transition-colors duration-150 hover:border-line-strong data-[placeholder]:text-muted data-[state=open]:border-line-strong",
         size === "sm" ? "h-7 text-xs" : "h-8 text-[13px]",
         className,
       )}
@@ -23,7 +23,7 @@ export function SelectTrigger({
     >
       {children}
       <RadixSelect.Icon asChild>
-        <ChevronDown className="size-3.5 text-muted" />
+        <ChevronDown className="size-3.5 text-muted transition-transform duration-150 group-data-[state=open]:rotate-180" />
       </RadixSelect.Icon>
     </RadixSelect.Trigger>
   );
@@ -36,7 +36,7 @@ export function SelectContent({ className, children, ...props }: RadixSelect.Sel
         position="popper"
         sideOffset={4}
         className={cn(
-          "z-50 max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border border-line bg-bg text-ink shadow-pop animate-pop-in",
+          "z-50 max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border border-line bg-bg text-ink shadow-pop data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out",
           className,
         )}
         {...props}

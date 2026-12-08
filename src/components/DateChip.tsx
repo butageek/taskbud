@@ -27,7 +27,7 @@ export function DateChip({
   return (
     <span
       className={cn(
-        "inline-flex h-5 items-center gap-1 whitespace-nowrap rounded px-1.5 text-[11.5px] font-medium tnum",
+        "inline-flex h-5 items-center gap-1 whitespace-nowrap rounded px-1.5 text-[11.5px] font-medium transition-colors duration-200 tnum",
         STATE_CLASS[state],
         className,
       )}

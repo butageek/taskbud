@@ -16,6 +16,7 @@ import type { ApiKeyStatus, LlmConfig, Settings, Theme } from "../lib/types";
 import { cn } from "../lib/utils";
 import { useUi } from "../store/ui";
 import { useUpdate } from "../store/update";
+import { SegmentedControl } from "./SegmentedControl";
 import { toast } from "./Toaster";
 import { Button, IconButton } from "./ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "./ui/dialog";
@@ -112,6 +113,7 @@ export function SettingsDialog() {
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     setApiKey("");
     setTestResult(null);
     setModels([]);
@@ -119,6 +121,7 @@ export function SettingsDialog() {
     useUpdate.getState().load();
     Promise.all([api.getSettings(), api.llmPresets(), api.apiKeyStatus()])
       .then(([s, p, k]) => {
+        if (cancelled) return;
         savedRef.current = s;
         setSettings(s);
         setPresets(p);
@@ -127,7 +130,13 @@ export function SettingsDialog() {
         // asks for it. Failures stay quiet until the picker is opened.
         if (k.configured || isLocalUrl(s.llm.baseUrl)) void probeModels(s.llm);
       })
-      .catch((e) => toast.error("Couldn't load settings", { description: String(e) }));
+      .catch((e) => {
+        if (!cancelled) toast.error("Couldn't load settings", { description: String(e) });
+      });
+    return () => {
+      cancelled = true;
+      probeSeq.current += 1;
+    };
   }, [open, probeModels]);
 
   const patch = (p: Partial<Settings>) => setSettings((s) => (s ? { ...s, ...p } : s));
@@ -262,7 +271,7 @@ export function SettingsDialog() {
                 onClick={() => setPage(id)}
                 aria-current={page === id ? "page" : undefined}
                 className={cn(
-                  "focus-ring flex h-8 w-full items-center gap-2 rounded-md px-2 text-[12.5px] font-medium",
+                  "focus-ring flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-[12.5px] font-medium transition-[color,background-color,transform] duration-150 active:scale-[0.98]",
                   page === id ? "bg-active text-ink" : "text-ink-2 hover:bg-hover hover:text-ink",
                 )}
               >
@@ -272,7 +281,7 @@ export function SettingsDialog() {
             ))}
           </nav>
 
-          <div className="min-w-0 flex-1 overflow-y-auto p-4">
+          <div key={page} className="min-w-0 flex-1 overflow-y-auto p-4 animate-fade-up">
             <div className="mb-4">
               <h3 className="text-[13px] font-semibold text-ink">{currentPage.label}</h3>
               <p className="mt-0.5 text-[11.5px] text-muted">{currentPage.hint}</p>
@@ -280,31 +289,21 @@ export function SettingsDialog() {
 
             {page === "appearance" ? (
               <div className="flex items-center gap-2">
-                <div className="flex rounded-lg bg-muted-bg p-0.5">
-                  {THEMES.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => chooseTheme(t.id)}
-                      className={cn(
-                        "focus-ring h-7 rounded-md px-3 text-[12.5px] font-medium",
-                        settings?.theme === t.id
-                          ? "bg-raised text-ink shadow-sm"
-                          : "text-ink-2 hover:text-ink",
-                      )}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-                <label className="ml-auto flex items-center gap-2 text-[12.5px] text-ink-2">
-                  Close to tray
+                <SegmentedControl
+                  value={settings?.theme ?? "system"}
+                  options={THEMES}
+                  onChange={chooseTheme}
+                  ariaLabel="Theme"
+                  buttonClassName="h-7 px-3 text-[12.5px]"
+                />
+                <div className="ml-auto flex items-center gap-2 text-[12.5px] text-ink-2">
+                  <span>Close to tray</span>
                   <Switch
                     checked={settings?.closeToTray ?? true}
                     onChange={(v) => patch({ closeToTray: v })}
                     label="Close to tray"
                   />
-                </label>
+                </div>
               </div>
             ) : null}
 
@@ -339,8 +338,21 @@ export function SettingsDialog() {
                             const typedKey = isLocalUrl(next.baseUrl)
                               ? undefined
                               : apiKey.trim() || undefined;
-                            if (keyStatus?.configured || typedKey || isLocalUrl(next.baseUrl))
+                            if (typedKey || isLocalUrl(next.baseUrl)) {
                               void probeModels(next, typedKey);
+                            } else if (next.provider === settings?.llm.provider) {
+                              if (keyStatus?.configured) void probeModels(next);
+                            } else {
+                              // Check the newly selected provider's keychain status
+                              // instead of trusting the previous provider's `keyStatus`.
+                              const seq = ++probeSeq.current;
+                              void api
+                                .apiKeyStatus(next.provider)
+                                .then((k) => {
+                                  if (seq === probeSeq.current && k.configured) void probeModels(next);
+                                })
+                                .catch(() => {});
+                            }
                           }}
                           className={cn(
                             "focus-ring h-7 rounded-full border px-2.5 text-[12px] font-medium",
@@ -437,7 +449,7 @@ export function SettingsDialog() {
                 {testResult ? (
                   <div
                     className={cn(
-                      "mt-2 flex items-start gap-2 rounded-md px-2.5 py-2 text-[12px]",
+                      "mt-2 flex items-start gap-2 rounded-md px-2.5 py-2 text-[12px] animate-fade-up",
                       testResult.ok ? "bg-success-soft text-success" : "bg-danger-soft text-danger",
                     )}
                   >

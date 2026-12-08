@@ -108,7 +108,7 @@ export const TaskRow = ({
       ref={setDragRef}
       {...dragProps}
       className={cn(
-        "group/row relative flex min-h-[34px] w-full items-center gap-1.5 rounded-md pr-2 transition-[background-color,padding-left] duration-200",
+        "group/row relative flex min-h-[34px] w-full items-center gap-1.5 rounded-md pr-2 transition-[background-color,padding-left,opacity] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)]",
         selected && !overlay && "bg-active",
         !selected && !overlay && "hover:bg-hover",
         dragging && "opacity-30",
@@ -124,28 +124,45 @@ export const TaskRow = ({
         />
       ) : null}
       {/* indent guides */}
-      {Array.from({ length: row.depth }).map((_, i) => (
+      {Array.from({ length: row.depth }, (_, level) => (
         <span
-          key={i}
-          className="pointer-events-none absolute inset-y-1 w-px bg-line transition-[left] duration-200"
-          style={{ left: BASE + 6 + i * INDENT + 7 }}
+          key={`guide-${level}`}
+          className="pointer-events-none absolute inset-y-1 w-px animate-fade-in bg-line transition-[left] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          style={{ left: BASE + 6 + level * INDENT + 7 }}
         />
       ))}
       {dropPos === "before" ? (
-        <span className="absolute inset-x-2 top-0 h-0.5 rounded-full bg-accent" />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute right-2 top-0 z-10 flex -translate-y-1/2 items-center animate-drop-line"
+          style={{ left: Math.max(8, padLeft - 4) }}
+        >
+          <span className="size-1.5 shrink-0 rounded-full bg-accent" />
+          <span className="h-0.5 flex-1 rounded-full bg-accent" />
+        </span>
       ) : null}
       {dropPos === "after" ? (
-        <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute bottom-0 right-2 z-10 flex translate-y-1/2 items-center animate-drop-line"
+          style={{ left: Math.max(8, padLeft - 4) }}
+        >
+          <span className="size-1.5 shrink-0 rounded-full bg-accent" />
+          <span className="h-0.5 flex-1 rounded-full bg-accent" />
+        </span>
       ) : null}
       {dropPos === "child" ? (
-        <span className="absolute inset-y-0.5 left-0 w-0.5 rounded-full bg-accent" />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0.5 left-0 w-0.5 rounded-full bg-accent animate-fade-in"
+        />
       ) : null}
 
       {/* drag handle: the affordance; the whole row above is draggable */}
       {!isDraft && (
         <span
           className={cn(
-            "-ml-5 flex size-5 cursor-grab items-center justify-center rounded text-faint hover:text-ink-2 active:cursor-grabbing",
+            "-ml-5 flex size-5 cursor-grab items-center justify-center rounded text-faint transition-[opacity,color] duration-150 hover:text-ink-2 active:cursor-grabbing",
             selected || focused || isDraggingHandle ? "opacity-100" : "opacity-0 group-hover/row:opacity-100",
           )}
           aria-hidden
@@ -162,11 +179,14 @@ export const TaskRow = ({
             e.stopPropagation();
             actions.toggleCollapse(task.id);
           }}
-          className="focus-ring flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted hover:bg-active hover:text-ink"
+          className="focus-ring flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted transition-colors duration-150 hover:bg-active hover:text-ink"
           aria-label="Toggle subtasks"
         >
           <ChevronRight
-            className={cn("size-3.5 transition-transform duration-150", row.expanded && "rotate-90")}
+            className={cn(
+              "size-3.5 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+              row.expanded && "rotate-90",
+            )}
           />
         </button>
       ) : (
@@ -225,7 +245,10 @@ export const TaskRow = ({
         ) : (
           <span
             title={task.title}
-            className={cn("block truncate text-[13.5px] leading-[1.4]", done && "text-muted line-through")}
+            className={cn(
+              "block truncate text-[13.5px] leading-[1.4] transition-colors duration-200",
+              done && "text-muted line-through",
+            )}
           >
             {task.title || <span className="text-muted">Untitled</span>}
           </span>
@@ -257,7 +280,7 @@ export const TaskRow = ({
       {!isDraft && !overlay && (
         <div
           className={cn(
-            "flex shrink-0 items-center gap-0.5",
+            "flex shrink-0 items-center gap-0.5 transition-opacity duration-150",
             "opacity-0 group-hover/row:opacity-100",
             isDraggingHandle && "opacity-100",
           )}
@@ -307,7 +330,11 @@ export const TaskRow = ({
   );
 
   if (overlay) {
-    return <div className="w-[760px] rounded-md border border-line bg-bg py-0.5 shadow-pop">{body}</div>;
+    return (
+      <div className="w-[760px] scale-[1.015] rounded-md border border-accent/35 bg-bg py-0.5 shadow-dialog">
+        {body}
+      </div>
+    );
   }
 
   return (

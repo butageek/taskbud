@@ -17,6 +17,7 @@ export function Tooltip({
   className?: string;
   delay?: number;
 }) {
+  if (!content) return <>{children}</>;
   return (
     <RadixTooltip.Root delayDuration={delay}>
       <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
@@ -25,7 +26,7 @@ export function Tooltip({
           side={side}
           sideOffset={6}
           className={cn(
-            "z-50 rounded-md border border-line-strong bg-ink px-2 py-1 text-[11.5px] font-medium text-bg shadow-pop animate-fade-in",
+            "z-50 rounded-md border border-line-strong bg-ink px-2 py-1 text-[11.5px] font-medium text-bg shadow-pop data-[state=delayed-open]:animate-fade-in data-[state=instant-open]:animate-fade-in data-[state=closed]:animate-pop-out",
             className,
           )}
         >

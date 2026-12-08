@@ -104,7 +104,7 @@ export function DatePicker({
                 </div>
               ))}
             </div>
-            <div className="grid grid-cols-7 gap-0.5">
+            <div key={format(cursor, "yyyy-MM")} className="grid grid-cols-7 gap-0.5 animate-fade-in">
               {days.map((d) => {
                 const iso = toISO(d);
                 const selected = value === iso;
@@ -115,9 +115,9 @@ export function DatePicker({
                     type="button"
                     onClick={() => pick(iso)}
                     className={cn(
-                      "flex h-7 items-center justify-center rounded-md text-xs tnum",
+                      "flex h-7 cursor-pointer items-center justify-center rounded-md text-xs transition-[background-color,color,transform] duration-150 active:scale-90 tnum",
                       !isSameMonth(d, cursor) && "text-faint",
-                      selected ? "bg-accent font-semibold text-white" : "hover:bg-hover",
+                      selected ? "bg-accent font-semibold text-white shadow-sm" : "hover:bg-hover",
                       today && !selected && "font-semibold text-accent-ink",
                     )}
                   >

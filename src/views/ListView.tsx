@@ -30,9 +30,11 @@ const SEP_H = 8;
 const DRAFT_ID = "__draft__";
 const COMPLETED_ID = "__completed__";
 /** How long a departed row ghosts before removal (matches the CSS animation). */
-const DEPARTING_MS = 580;
+const DEPARTING_MS = 480;
+/** How long a deleted row ghosts before removal (matches `animate-row-delete`). */
+const DELETE_GHOST_MS = 240;
 /** How long a row keeps its post-move highlight. */
-const FLASH_MS = 1800;
+const FLASH_MS = 1600;
 
 interface Draft {
   key: number;
@@ -42,12 +44,12 @@ interface Draft {
   initial: string;
 }
 
-/** A row that left the rendered window because its status changed group. */
+/** A row that left the rendered window (regrouped off-screen or deleted). */
 interface Departing {
   key: string;
   row: TreeRow;
   startY: number;
-  up: boolean;
+  kind: "up" | "down" | "delete";
 }
 
 /** Where a row was last rendered, and which group it belonged to. */
@@ -285,8 +287,10 @@ export function ListView() {
       });
     }
     const changed: { id: string; prev: RenderedRow; task: Task }[] = [];
+    const deleted: { id: string; prev: RenderedRow }[] = [];
     const shifted: string[] = [];
     for (const [id, prev] of previousLayout.current) {
+      if (id === DRAFT_ID || id === COMPLETED_ID) continue;
       const now = current.get(id);
       if (now) {
         // Still on screen: a change in Completed membership is a move worth
@@ -295,7 +299,10 @@ export function ListView() {
         continue;
       }
       const task = byId[id];
-      if (!task) continue;
+      if (!task) {
+        deleted.push({ id, prev });
+        continue;
+      }
       if (prev.subtreeDone !== subtreeDone(id) || prev.rootDone !== rootDone(id)) {
         changed.push({ id, prev, task });
       }
@@ -341,6 +348,35 @@ export function ListView() {
       }
     }
 
+    const spawnGhosts = (ghosts: Departing[], ttl: number) => {
+      if (!ghosts.length) return;
+      setDeparting((d) => [...d, ...ghosts]);
+      const timer = window.setTimeout(() => {
+        departingTimers.current.delete(timer);
+        const keys = new Set(ghosts.map((g) => g.key));
+        setDeparting((d) => d.filter((g) => !keys.has(g.key)));
+      }, ttl);
+      departingTimers.current.add(timer);
+    };
+
+    // Deleted rows briefly slide-fade out while rows below glide up via FLIP.
+    if (deleted.length) {
+      const deletedIds = new Set(deleted.map((d) => d.id));
+      const topDeleted = deleted.filter(({ prev }) => !deletedIds.has(prev.row.task.parentId ?? ""));
+      spawnGhosts(
+        topDeleted.map(({ id, prev }) => {
+          ghostNonce.current += 1;
+          return {
+            key: `del:${id}:${ghostNonce.current}`,
+            row: prev.row,
+            startY: prev.startY,
+            kind: "delete" as const,
+          };
+        }),
+        DELETE_GHOST_MS,
+      );
+    }
+
     // A whole completed family leaves together; animate its topmost row only.
     // Rows hidden under an ancestor that is still on screen just collapsed.
     const missing = new Set(changed.map((c) => c.id));
@@ -357,22 +393,18 @@ export function ListView() {
     );
     if (!leaving.length) return;
 
-    const ghosts = leaving.map(({ id, prev, task }) => {
-      ghostNonce.current += 1;
-      return {
-        key: `${id}:${ghostNonce.current}`,
-        row: { ...prev.row, task },
-        startY: prev.startY,
-        up: prev.rootDone,
-      };
-    });
-    setDeparting((d) => [...d, ...ghosts]);
-    const timer = window.setTimeout(() => {
-      departingTimers.current.delete(timer);
-      const keys = new Set(ghosts.map((g) => g.key));
-      setDeparting((d) => d.filter((g) => !keys.has(g.key)));
-    }, DEPARTING_MS);
-    departingTimers.current.add(timer);
+    spawnGhosts(
+      leaving.map(({ id, prev, task }) => {
+        ghostNonce.current += 1;
+        return {
+          key: `${id}:${ghostNonce.current}`,
+          row: { ...prev.row, task },
+          startY: prev.startY,
+          kind: prev.rootDone ? ("up" as const) : ("down" as const),
+        };
+      }),
+      DEPARTING_MS,
+    );
   });
   useEffect(
     () => () => {
@@ -411,14 +443,20 @@ export function ListView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reveal?.nonce, indexOf, reveal, virtualizer.scrollToIndex]);
 
+  // Scroll a newly selected task into view only when `selectedId` changes —
+  // never hijack the user's scroll position when another row is edited.
+  const indexOfRef = useRef(indexOf);
+  indexOfRef.current = indexOf;
+  const virtualizerRef = useRef(virtualizer);
+  virtualizerRef.current = virtualizer;
   useEffect(() => {
     if (!selectedId) return;
-    const i = indexOf(selectedId);
+    const i = indexOfRef.current(selectedId);
     if (i < 0) return;
-    const visible = virtualizer.getVirtualItems().some((vi) => vi.key === selectedId);
-    if (!visible) virtualizer.scrollToIndex(i, { align: "center" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, virtualizer.scrollToIndex, virtualizer.getVirtualItems, indexOf]);
+    const v = virtualizerRef.current;
+    const visible = v.getVirtualItems().some((vi) => vi.key === selectedId);
+    if (!visible) v.scrollToIndex(i, { align: "center" });
+  }, [selectedId]);
 
   // Selecting or focusing a done task in the completed section reveals it.
   useEffect(() => {
@@ -471,19 +509,18 @@ export function ListView() {
       const title = value.trim();
       if (key === "tab" || key === "shift-tab") {
         // re-parent the draft without losing focus
-        setDraft((d) => {
-          if (!d) return d;
-          if (key === "tab") {
-            const anchorId = d.afterId ?? d.beforeId;
-            const anchor = anchorId ? byId[anchorId] : undefined;
-            if (!anchor) return d;
-            return { ...d, parentId: anchor.id, afterId: null, beforeId: null };
-          }
-          const parent = d.parentId ? byId[d.parentId] : undefined;
-          if (!parent) return d;
+        if (key === "tab") {
+          const anchorId = draft.afterId ?? draft.beforeId;
+          const anchor = anchorId ? byId[anchorId] : undefined;
+          if (!anchor) return;
+          setCollapsed([anchor.id], false);
+          setDraft((d) => (d ? { ...d, parentId: anchor.id, afterId: null, beforeId: null } : d));
+        } else {
+          const parent = draft.parentId ? byId[draft.parentId] : undefined;
+          if (!parent) return;
           setCollapsed([parent.id], false);
-          return { ...d, parentId: parent.parentId, afterId: parent.id, beforeId: null };
-        });
+          setDraft((d) => (d ? { ...d, parentId: parent.parentId, afterId: parent.id, beforeId: null } : d));
+        }
         return;
       }
       if (key === "backspace-empty" || key === "escape" || !title) {
@@ -748,16 +785,20 @@ export function ListView() {
     ],
   );
 
+  const lastActiveRootId = useCallback(() => {
+    for (let k = displayRows.length - 1; k >= 0; k--) {
+      const r = displayRows[k];
+      if (!r || isHeader(r) || r.task.id === DRAFT_ID) continue;
+      if (r.task.parentId === null && !completedRows.has(r.task.id)) return r.task.id;
+    }
+    return null;
+  }, [displayRows, completedRows]);
+
   const onContainerKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
     if (e.key === "Enter") {
       e.preventDefault();
-      const last = displayRows[displayRows.length - 1];
-      startDraft({
-        parentId: null,
-        afterId: last && !isHeader(last) && last.task.parentId === null ? last.task.id : null,
-        beforeId: null,
-      });
+      startDraft({ parentId: null, afterId: lastActiveRootId(), beforeId: null });
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       moveFocus(e.key === "ArrowDown" ? 1 : -1);
@@ -956,7 +997,15 @@ export function ListView() {
                   className="pointer-events-none absolute left-0 top-0 z-20 w-full"
                   style={{ transform: `translateY(${g.startY}px)` }}
                 >
-                  <div className={g.up ? "animate-row-leave-up" : "animate-row-leave-down"}>
+                  <div
+                    className={
+                      g.kind === "delete"
+                        ? "animate-row-delete"
+                        : g.kind === "up"
+                          ? "animate-row-leave-up"
+                          : "animate-row-leave-down"
+                    }
+                  >
                     <TaskRow
                       ghost
                       row={g.row}
@@ -966,7 +1015,7 @@ export function ListView() {
                       dropPos={null}
                       dragging={false}
                       truncateTitle={detailOpen}
-                      flash={1}
+                      flash={g.kind === "delete" ? undefined : 1}
                       actions={actions}
                       onRowKeyDown={() => {}}
                       onDraftCommit={() => {}}
@@ -978,15 +1027,8 @@ export function ListView() {
             {!isEmpty ? (
               <button
                 type="button"
-                onClick={() => {
-                  const last = displayRows[displayRows.length - 1];
-                  startDraft({
-                    parentId: null,
-                    afterId: last && !isHeader(last) && last.task.parentId === null ? last.task.id : null,
-                    beforeId: null,
-                  });
-                }}
-                className="focus-ring mt-1 flex h-8 w-full items-center gap-2 rounded-md px-2 text-[13px] text-muted hover:bg-hover hover:text-ink"
+                onClick={() => startDraft({ parentId: null, afterId: lastActiveRootId(), beforeId: null })}
+                className="focus-ring mt-1 flex h-8 w-full items-center gap-2 rounded-md px-2 text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-ink"
               >
                 <Plus className="size-4" />
                 Add task
@@ -1073,6 +1115,7 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
         setDropRef(el);
       }}
       data-index={p.index}
+      data-flip-layer
       className={cn("absolute left-0 w-full", p.completedHeader && "z-10")}
       style={{ transform: `translateY(${p.startY}px)` }}
     >
@@ -1086,11 +1129,11 @@ const VirtualRow = memo(function VirtualRow(p: VirtualRowProps) {
           type="button"
           onClick={p.onToggleCompleted}
           aria-expanded={p.completedHeader.open}
-          className="focus-ring flex h-[38px] w-full items-center gap-2 rounded-md border-t border-line bg-bg px-2 text-[11px] font-medium uppercase tracking-wide text-muted hover:bg-hover hover:text-ink-2"
+          className="focus-ring flex h-[38px] w-full items-center gap-2 rounded-md border-t border-line bg-bg px-2 text-[11px] font-medium uppercase tracking-wide text-muted transition-colors duration-150 hover:bg-hover hover:text-ink-2"
         >
           <ChevronRight
             className={cn(
-              "size-3.5 shrink-0 transition-transform duration-150",
+              "size-3.5 shrink-0 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
               p.completedHeader.open && "rotate-90",
             )}
           />

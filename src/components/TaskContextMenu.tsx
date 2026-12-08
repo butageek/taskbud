@@ -140,5 +140,5 @@ function MenuItem({
 }
 
 function Separator() {
-  return <div role="separator" className="my-1 h-px bg-line" />;
+  return <hr className="my-1 border-0 border-t border-line" />;
 }

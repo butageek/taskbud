@@ -107,6 +107,13 @@ export function TaskCheckbox({
           className="pointer-events-none absolute inset-0 animate-check-burst rounded-full border border-success opacity-0"
         />
       ) : null}
+      {pop > 0 && status === "inProgress" ? (
+        <span
+          key={`progress-${pop}`}
+          aria-hidden
+          className="pointer-events-none absolute inset-0 animate-progress-pulse rounded-full border border-warning opacity-0"
+        />
+      ) : null}
     </button>
   );
 }
