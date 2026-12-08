@@ -107,7 +107,7 @@
   --animate-check-pop: check-pop 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-check-burst: check-burst 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-count-in: count-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  --animate-row-flash: row-flash 1300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-row-flash: row-flash 1600ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-row-leave-up: row-leave-up 520ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
   --animate-row-leave-down: row-leave-down 520ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
@@ -208,10 +208,13 @@
    enough to find it after the flight, then quietly returns to normal. */
 @keyframes row-flash {
   0% {
-    opacity: 0.85;
+    opacity: 0;
   }
-  55% {
-    opacity: 0.5;
+  15% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 0.65;
   }
   100% {
     opacity: 0;

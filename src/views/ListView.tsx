@@ -32,7 +32,7 @@ const COMPLETED_ID = "__completed__";
 /** How long a departed row ghosts before removal (matches the CSS animation). */
 const DEPARTING_MS = 580;
 /** How long a row keeps its post-move highlight. */
-const FLASH_MS = 1500;
+const FLASH_MS = 1800;
 
 interface Draft {
   key: number;

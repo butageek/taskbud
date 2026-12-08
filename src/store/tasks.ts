@@ -275,6 +275,22 @@ export const useTasks = create<TasksState>((set, get) => ({
         }
       }
       if (newlyDone.length) useUi.getState().setCollapsed(newlyDone, true);
+
+      // Mirror image: un-ticking a completed parent puts it back among the
+      // active tasks, so open it. Its children are still done (a reopened
+      // parent keeps its finished subtasks), and seeing them is the point.
+      const reopened: string[] = [];
+      if (prev.status === "done" && saved.task.status !== "done" && (tree[saved.task.id]?.length ?? 0) > 0) {
+        reopened.push(saved.task.id);
+      }
+      for (const t of saved.changed) {
+        const was = before[t.id];
+        if (was && was.status === "done" && t.status !== "done" && (tree[t.id]?.length ?? 0) > 0) {
+          reopened.push(t.id);
+        }
+      }
+      if (reopened.length) useUi.getState().setCollapsed(reopened, false);
+
       return saved.task;
     } catch (e) {
       // Only restore `prev` if no newer optimistic update superseded `next`.

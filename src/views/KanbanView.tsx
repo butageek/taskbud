@@ -25,7 +25,7 @@ import { useUi } from "../store/ui";
 
 const COLUMN_W = 280;
 /** How long a moved card keeps its post-move highlight. */
-const FLASH_MS = 1500;
+const FLASH_MS = 1800;
 
 export function KanbanView() {
   const tasks = useBoardTasks();
