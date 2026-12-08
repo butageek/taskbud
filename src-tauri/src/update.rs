@@ -56,7 +56,19 @@ pub fn startup_check(app: &AppHandle) {
 /// lands in the store and is emitted as [`UPDATE_EVENT`] for the settings
 /// dialog and the startup toast.
 pub fn check_in_background(app: &AppHandle) {
-    set(app, UpdateState::Checking);
+    // Atomically claim the check transition so a startup check or rapid click
+    // never spawns duplicate probes or clobbers an active install.
+    if let Some(app_state) = app.try_state::<AppState>() {
+        let Ok(mut slot) = app_state.update.lock() else {
+            return;
+        };
+        if matches!(*slot, UpdateState::Checking | UpdateState::Installing(_)) {
+            return;
+        }
+        *slot = UpdateState::Checking;
+    }
+    let _ = app.emit(UPDATE_EVENT, update::view(&UpdateState::Checking));
+
     let handle = app.clone();
     let spawned = std::thread::Builder::new()
         .name("taskbud-update-check".into())
@@ -81,16 +93,27 @@ pub fn check_in_background(app: &AppHandle) {
 /// while we are still alive it gave up before that point, so the state becomes
 /// [`UpdateState::InstallFailed`] and the settings dialog points at the log.
 pub fn install_in_background(app: &AppHandle) -> Result<(), CoreError> {
-    let version = match app.state::<AppState>().update_state() {
-        UpdateState::Available(v) | UpdateState::InstallFailed(v) => v,
-        UpdateState::Installing(_) => {
-            return Err(CoreError::Update(
-                "an update is already being installed".into(),
-            ))
-        }
-        _ => return Err(CoreError::Update("no update is available".into())),
+    // Atomically claim the Installing state under the lock so double-clicks
+    // cannot spawn two installers at once.
+    let version = {
+        let app_state = app.state::<AppState>();
+        let mut slot = app_state.update.lock().map_err(|_| CoreError::Poisoned)?;
+        let version = match &*slot {
+            UpdateState::Available(v) | UpdateState::InstallFailed(v) => v.clone(),
+            UpdateState::Installing(_) => {
+                return Err(CoreError::Update(
+                    "an update is already being installed".into(),
+                ))
+            }
+            _ => return Err(CoreError::Update("no update is available".into())),
+        };
+        *slot = UpdateState::Installing(version.clone());
+        version
     };
-    set(app, UpdateState::Installing(version.clone()));
+    let _ = app.emit(
+        UPDATE_EVENT,
+        update::view(&UpdateState::Installing(version.clone())),
+    );
     let (log, mut child) = match spawn_installer(&version) {
         Ok(spawned) => spawned,
         Err(e) => return install_failed(app, &version, &update_log_path(), e),

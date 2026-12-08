@@ -10,6 +10,7 @@ import type {
   UpdateTaskInput,
 } from "../lib/types";
 import { nowIso, uuid } from "../lib/utils.ts";
+import { applyStatusCascade, reopenDoneAncestors } from "./cascade.ts";
 import { useUi } from "./ui.ts";
 
 export const ROOT = "root";
@@ -154,7 +155,14 @@ export const useTasks = create<TasksState>((set, get) => ({
     const nextById = { ...byId, [r.task.id]: r.task };
     // Reopened ancestors (open task added under a done parent) land with the
     // result, so the tree never shows a done parent over an open subtask.
-    for (const t of r.changed) nextById[t.id] = t;
+    const reopened: string[] = [];
+    for (const t of r.changed) {
+      const was = byId[t.id];
+      if (was && was.status === "done" && t.status !== "done" && (children[t.id]?.length ?? 0) > 0) {
+        reopened.push(t.id);
+      }
+      nextById[t.id] = t;
+    }
     const nextChildren = { ...children };
     const oldKey = prev ? keyOf(prev.parentId) : keyOf(r.task.parentId);
     const newKey = keyOf(r.task.parentId);
@@ -177,6 +185,7 @@ export const useTasks = create<TasksState>((set, get) => ({
       for (const k of touched) nextChildren[k] = sortSiblings(nextChildren[k] ?? [], nextById);
     }
     set({ byId: nextById, children: nextChildren });
+    if (reopened.length) useUi.getState().setCollapsed(reopened, false);
   },
 
   setLocal(task) {
@@ -196,6 +205,7 @@ export const useTasks = create<TasksState>((set, get) => ({
     } catch {
       orderKey = undefined; // let the server place it
     }
+    const now = nowIso();
     const optimistic: Task = {
       id,
       parentId,
@@ -207,31 +217,43 @@ export const useTasks = create<TasksState>((set, get) => ({
       startDate: input.startDate ?? null,
       estimateMinutes: input.estimateMinutes ?? null,
       orderKey: orderKey ?? "\uFFFF",
-      createdAt: nowIso(),
-      updatedAt: nowIso(),
-      completedAt: input.status === "done" ? nowIso() : null,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: input.status === "done" ? now : null,
     };
-    set((s) => ({
-      byId: { ...s.byId, [id]: optimistic },
-      children: {
-        ...s.children,
-        [parentKey]: insertSorted(s.children[parentKey] ?? [], id, { ...s.byId, [id]: optimistic }),
-      },
-    }));
+    const reopened: string[] = [];
+    set((s) => {
+      const nextById = { ...s.byId, [id]: optimistic };
+      if (optimistic.status !== "done") {
+        reopenDoneAncestors(nextById, parentId, now, reopened);
+      }
+      return {
+        byId: nextById,
+        children: {
+          ...s.children,
+          [parentKey]: insertSorted(s.children[parentKey] ?? [], id, nextById),
+        },
+      };
+    });
+    if (reopened.length) useUi.getState().setCollapsed(reopened, false);
     try {
       const result = await api.createTask({ ...input, id, orderKey });
       get().applyResult(result);
       return result.task;
     } catch (e) {
-      set((s) => {
-        const byId = { ...s.byId };
-        delete byId[id];
-        const children = {
-          ...s.children,
-          [parentKey]: (s.children[parentKey] ?? []).filter((x) => x !== id),
-        };
-        return { byId, children };
-      });
+      if (reopened.length) {
+        void get().load();
+      } else {
+        set((s) => {
+          const byId = { ...s.byId };
+          delete byId[id];
+          const children = {
+            ...s.children,
+            [parentKey]: (s.children[parentKey] ?? []).filter((x) => x !== id),
+          };
+          return { byId, children };
+        });
+      }
       throw e;
     }
   },
@@ -239,62 +261,60 @@ export const useTasks = create<TasksState>((set, get) => ({
   async update(id, patch) {
     const prev = get().byId[id];
     if (!prev) throw new Error("task not found");
-    const next: Task = { ...prev, updatedAt: nowIso() };
+    const now = nowIso();
+    const next: Task = { ...prev, updatedAt: now };
     if (patch.title !== undefined) next.title = patch.title ?? "";
     if (patch.notes !== undefined) next.notes = patch.notes ?? "";
     if (patch.status !== undefined) {
       next.status = patch.status ?? "todo";
-      next.completedAt = next.status === "done" ? nowIso() : null;
+      if (next.status !== prev.status) {
+        next.completedAt = next.status === "done" ? now : null;
+      } else if (next.status === "done" && !next.completedAt) {
+        next.completedAt = now;
+      }
     }
     if (patch.priority !== undefined) next.priority = patch.priority ?? 0;
     if (patch.dueDate !== undefined) next.dueDate = patch.dueDate ?? null;
     if (patch.startDate !== undefined) next.startDate = patch.startDate ?? null;
     if (patch.estimateMinutes !== undefined) next.estimateMinutes = patch.estimateMinutes ?? null;
-    set((s) => ({ byId: { ...s.byId, [id]: next } }));
+
+    // Apply the full tree completion cascade and collapse/reopen in one frame so
+    // animations never see a half-updated tree before the IPC reply lands.
+    const cascade = applyStatusCascade(get().byId, get().children, id, prev.status, next, now);
+    const cascaded = cascade.newlyDoneParents.length > 0 || cascade.reopenedParents.length > 0;
+    const statusChanged = next.status !== prev.status;
+    set({ byId: cascade.byId });
+    if (cascade.newlyDoneParents.length) useUi.getState().setCollapsed(cascade.newlyDoneParents, true);
+    if (cascade.reopenedParents.length) useUi.getState().setCollapsed(cascade.reopenedParents, false);
+
     try {
       const saved = await api.updateTask(id, patch);
       const before = get().byId;
       set((s) => {
         const byId = { ...s.byId, [saved.task.id]: saved.task };
-        // Completion also touches the subtree and ancestors; apply them in the
-        // same frame as the task itself so progress chips never trail behind.
+        // Reconcile canonical timestamps and any server-side cascade rows.
         for (const t of saved.changed) byId[t.id] = t;
         return { byId };
       });
-      // Completed trees open as one row in the Completed section, not a wall
-      // of checked subtasks. Collapse every parent that this update completed.
+      // Reconcile collapse state if the server touched a parent we did not
+      // already handle optimistically.
       const tree = get().children;
       const newlyDone: string[] = [];
-      if (prev.status !== "done" && saved.task.status === "done" && (tree[saved.task.id]?.length ?? 0) > 0) {
-        newlyDone.push(saved.task.id);
-      }
+      const reopened: string[] = [];
       for (const t of saved.changed) {
         const was = before[t.id];
-        if (was && was.status !== "done" && t.status === "done" && (tree[t.id]?.length ?? 0) > 0) {
-          newlyDone.push(t.id);
-        }
+        if (!was || (tree[t.id]?.length ?? 0) === 0) continue;
+        if (was.status !== "done" && t.status === "done") newlyDone.push(t.id);
+        else if (was.status === "done" && t.status !== "done") reopened.push(t.id);
       }
       if (newlyDone.length) useUi.getState().setCollapsed(newlyDone, true);
-
-      // Mirror image: un-ticking a completed parent puts it back among the
-      // active tasks, so open it. Its children are still done (a reopened
-      // parent keeps its finished subtasks), and seeing them is the point.
-      const reopened: string[] = [];
-      if (prev.status === "done" && saved.task.status !== "done" && (tree[saved.task.id]?.length ?? 0) > 0) {
-        reopened.push(saved.task.id);
-      }
-      for (const t of saved.changed) {
-        const was = before[t.id];
-        if (was && was.status === "done" && t.status !== "done" && (tree[t.id]?.length ?? 0) > 0) {
-          reopened.push(t.id);
-        }
-      }
       if (reopened.length) useUi.getState().setCollapsed(reopened, false);
 
       return saved.task;
     } catch (e) {
-      // Only restore `prev` if no newer optimistic update superseded `next`.
-      if (get().byId[id] === next) {
+      // Reload when a cascade touched multiple rows, or restore `prev` if no
+      // newer optimistic update superseded `next`.
+      if (!statusChanged && !cascaded && get().byId[id] === next) {
         set((s) => ({ byId: { ...s.byId, [id]: prev } }));
       } else {
         void get().load();
@@ -343,14 +363,19 @@ export const useTasks = create<TasksState>((set, get) => ({
       orderKey = undefined;
     }
     if (orderKey) {
+      const now = nowIso();
+      const reopened: string[] = [];
       set((s) => {
         const moved: Task = {
           ...task,
           parentId: newParentId,
           orderKey: orderKey as string,
-          updatedAt: nowIso(),
+          updatedAt: now,
         };
         const nb = { ...s.byId, [input.id]: moved };
+        if (moved.status !== "done") {
+          reopenDoneAncestors(nb, newParentId, now, reopened);
+        }
         const nc = { ...s.children };
         if (oldParentKey !== newParentKey) {
           nc[oldParentKey] = (nc[oldParentKey] ?? []).filter((x) => x !== input.id);
@@ -360,6 +385,7 @@ export const useTasks = create<TasksState>((set, get) => ({
         }
         return { byId: nb, children: nc };
       });
+      if (reopened.length) useUi.getState().setCollapsed(reopened, false);
     }
     try {
       const result = await api.moveTask({

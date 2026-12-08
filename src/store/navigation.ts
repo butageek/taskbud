@@ -30,12 +30,13 @@ export function revealTask(id: string, opts: { view?: ViewId } = {}): void {
   }
   if (task?.status === "done" && !ui.showCompleted) patch.showCompleted = true;
   if (opts.view && opts.view !== "timeline" && opts.view !== "list") {
-    // board/timeline don't support per-row scroll reveals; just switch view
-    ui.setPrefs({ view: opts.view });
+    // Board doesn't support per-row scroll reveals, but still needs filter and
+    // completed-visibility updates so the revealed card is actually shown.
+    ui.setPrefs({ ...patch, view: opts.view });
     ui.select(id);
     return;
   }
-  ui.setPrefs({ ...patch, view: opts.view ?? ui.view } as never);
+  ui.setPrefs({ ...patch, view: opts.view ?? ui.view });
   ui.select(id);
   ui.requestReveal(id);
 }

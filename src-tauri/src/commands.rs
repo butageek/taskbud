@@ -187,13 +187,19 @@ pub async fn test_llm(
     api_key: Option<String>,
 ) -> Result<String, CoreError> {
     let saved = state.settings();
-    let cfg = config.unwrap_or(saved.llm);
+    let mut cfg = config.unwrap_or(saved.llm);
+    // Normalise before deciding whether this is a loopback server, or a base
+    // URL with stray whitespace could forward a cloud key to localhost.
+    cfg.normalize();
+    if cfg.base_url.is_empty() {
+        return Err(CoreError::Validation("base URL is required".into()));
+    }
     let key = match api_key.filter(|k| !k.trim().is_empty()) {
         Some(k) => k,
         None if cfg.is_local() => String::new(),
         None => secret::get_api_key(&cfg.provider)?.unwrap_or_default(),
     };
-    if cfg.model.trim().is_empty() {
+    if cfg.model.is_empty() {
         return Err(CoreError::Validation("model is required".into()));
     }
     let client = LlmClient::new(cfg, key);

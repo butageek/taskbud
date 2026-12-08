@@ -1,5 +1,6 @@
 import { differenceInCalendarDays } from "date-fns";
 import { useMemo } from "react";
+import { useTodayIso } from "../hooks/useToday.ts";
 import { fromISO, isOverdue, today as todayFn } from "../lib/dates.ts";
 import type { FilterId, Task, TreeRow } from "../lib/types.ts";
 import { keyOf, useTasks } from "./tasks.ts";
@@ -119,9 +120,10 @@ export function useVisibleRows(): TreeRow[] {
   const filter = useUi((s) => s.filter);
   const showCompleted = useUi((s) => s.showCompleted);
   const collapsed = useUi((s) => s.collapsed);
+  const todayIso = useTodayIso();
   return useMemo(
-    () => buildRows(byId, children, filter, showCompleted, collapsed),
-    [byId, children, filter, showCompleted, collapsed],
+    () => buildRows(byId, children, filter, showCompleted, collapsed, fromISO(todayIso) ?? todayFn()),
+    [byId, children, filter, showCompleted, collapsed, todayIso],
   );
 }
 
@@ -131,14 +133,14 @@ export function buildRows(
   filter: FilterId,
   showCompleted: boolean,
   collapsed: Record<string, boolean>,
+  today = todayFn(),
 ): TreeRow[] {
   // The sidebar filters select top-level tasks; a task's whole visible subtree
   // is context. The Completed filter always uses completed trees, even when
   // "Show completed" is off for the other views.
-  const base = buildBaseRows(byId, children, filter === "completed" ? true : showCompleted, collapsed);
+  const base = buildBaseRows(byId, children, filter === "completed" ? true : showCompleted, collapsed, today);
   if (filter === "all") return base;
 
-  const today = todayFn();
   const rootMatches = new Map<string, boolean>();
   const rootOf = (id: string): string => {
     let cur = id;
@@ -167,8 +169,8 @@ function buildBaseRows(
   children: Record<string, string[]>,
   showCompleted: boolean,
   collapsed: Record<string, boolean>,
+  today = todayFn(),
 ): TreeRow[] {
-  const today = todayFn();
   const matchCache = new Map<string, boolean>();
   const anyMatch = (id: string): boolean => {
     const cached = matchCache.get(id);
@@ -247,13 +249,16 @@ export function completedRowIds(
   return out;
 }
 
-/** Root-level tasks (for the board when subtasks are hidden). */
+/** Root-level tasks (or all tasks when subtasks are shown) matching the active filter. */
 export function useBoardTasks(): Task[] {
   const showSubtasks = useUi((s) => s.showSubtasksOnBoard);
+  const filter = useUi((s) => s.filter);
   const byId = useTasks((s) => s.byId);
   const children = useTasks((s) => s.children);
   const showCompleted = useUi((s) => s.showCompleted);
+  const todayIso = useTodayIso();
   return useMemo(() => {
+    const today = fromISO(todayIso) ?? todayFn();
     const all = showSubtasks
       ? Object.values(byId)
       : (children[keyOf(null)] ?? []).map((id) => byId[id]).filter((t): t is Task => Boolean(t));
@@ -265,6 +270,21 @@ export function useBoardTasks(): Task[] {
       }
       return a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : 0;
     });
-    return sorted.filter((t) => showCompleted || t.status !== "done");
-  }, [showSubtasks, byId, children, showCompleted]);
+    const rootOf = (id: string): string => {
+      let cur = id;
+      let parent = byId[cur]?.parentId ?? null;
+      while (parent) {
+        cur = parent;
+        parent = byId[cur]?.parentId ?? null;
+      }
+      return cur;
+    };
+    const effectiveShowCompleted = filter === "completed" ? true : showCompleted;
+    return sorted.filter((t) => {
+      if (!effectiveShowCompleted && t.status === "done") return false;
+      if (filter === "all") return true;
+      const root = byId[rootOf(t.id)];
+      return Boolean(root && matchesFilter(root, filter, effectiveShowCompleted, today));
+    });
+  }, [showSubtasks, filter, byId, children, showCompleted, todayIso]);
 }
