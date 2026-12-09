@@ -1,13 +1,22 @@
 # Continuous integration. Runs on pull requests, manual dispatch, and every
 # push to main. Releases are cut by release.yml (tag `v*`).
 #
-#   rust          Ubuntu: fmt, clippy + unit tests for taskbud-core (the
-#                 platform-independent crate), the release gate's own tests,
-#                 and the UI (type-check, unit tests, bundle, lint).
-#   app-windows   windows-latest (MSVC): the Tauri crate linted (debug and
-#                 release profile), the PowerShell scripts parsed, versions
-#                 consistent. The Tauri crate needs webkit2gtk on Linux, so it
-#                 is only compiled here.
+#   go            Ubuntu: the UI (type-check, unit tests, bundle, lint), then
+#                 Go — formatting, vet for Linux and for Windows (the
+#                 Windows-only files: the credential store, the installer),
+#                 and the unit tests of every package, the domain ones on
+#                 Linux with the pure-Go SQLite and FTS5. It ends with a
+#                 cross-build through scripts/build-exe.mjs — the script the
+#                 release uses — and the release gates on the result: a
+#                 compile check at most, as a Windows exe proves nothing on
+#                 Linux, but a broken gate fails here first.
+#   app-windows   windows-latest: the unit tests on the platform the app
+#                 ships on — the Credential Manager backend round-trips a real
+#                 credential there — and the exe built natively through the
+#                 same script and gates as the release.
+#
+# The UI is built before anything compiles Go: main.go embeds dist/
+# (`//go:embed all:dist`), so the root package does not compile without it.
 name: CI
 
 on:
@@ -24,37 +33,26 @@ permissions:
   contents: read
 
 jobs:
-  rust:
+  go:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v6
         with:
-          components: rustfmt, clippy
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Format check
-        run: cargo fmt --all --check
-
-      - name: Clippy (core)
-        run: cargo clippy -p taskbud-core --all-targets -- -D warnings
-
-      - name: "Unit tests (core: ordering, db/FTS5, LLM parsing, settings)"
-        run: cargo test -p taskbud-core
-
-      # The release gate (tools/check_dll_imports.py) has no exe to run on
-      # until release.yml; its parser and allowlist are tested on synthetic PEs.
-      - name: Release gate tests (tools/check_dll_imports.py)
-        run: python3 -m unittest discover -s tools/tests
+          go-version-file: go.mod
+          cache: true
 
       - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: package-lock.json
+
+      - name: Version (package.json, the one source)
+        id: version
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Build UI (type-checks, unit-tests and bundles; lint)
         run: |
@@ -63,17 +61,39 @@ jobs:
           npx biome check src
           npm run build
 
+      - name: Format check
+        run: test -z "$(gofmt -l .)" || { echo 'gofmt -l:'; gofmt -l .; exit 1; }
+
+      - name: Vet (Linux, and Windows for the platform files)
+        run: |
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+
+      - name: "Unit tests (ordering, db/FTS5, models, LLM, settings, secret, hotkey, update, shell)"
+        run: go test ./...
+
+      # The release gates (tools/*.py) have no exe to run on until a build;
+      # their parsers and allowlists are tested on synthetic PEs.
+      - name: Release gate tests (tools/*.py)
+        run: python3 -m unittest discover -s tools/tests
+
+      - name: Cross-build taskbud.exe and run the release gates
+        run: |
+          node scripts/build-exe.mjs --no-gates
+          python3 tools/check_dll_imports.py release-out/taskbud.exe
+          python3 tools/check_embedded.py release-out/taskbud.exe
+          python3 tools/check_winres.py release-out/taskbud.exe "${{ steps.version.outputs.version }}"
+
   app-windows:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v6
         with:
-          components: clippy
-
-      - uses: Swatinem/rust-cache@v2
+          go-version-file: go.mod
+          cache: true
 
       - uses: actions/setup-node@v5
         with:
@@ -81,36 +101,28 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Versions agree (Cargo.toml, package.json; tauri.conf.json follows package.json)
+      - name: Version (package.json, the one source)
+        id: version
         shell: bash
-        run: |
-          CARGO_VER="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
-          NPM_VER="$(node -p "require('./package.json').version")"
-          TAURI_VER="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          if [ "$CARGO_VER" != "$NPM_VER" ]; then
-            echo "Version mismatch: Cargo.toml=$CARGO_VER package.json=$NPM_VER" >&2
-            exit 1
-          fi
-          if [ "$TAURI_VER" != "../package.json" ]; then
-            echo "tauri.conf.json version should be \"../package.json\" (got $TAURI_VER)" >&2
-            exit 1
-          fi
-          echo "Version $CARGO_VER everywhere"
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
-      # The Tauri crate embeds dist/ at compile time (generate_context!), so the
-      # UI must exist before clippy runs.
       - name: Build UI
         run: |
           npm ci
           npm run build
 
-      - name: Clippy (superset of cargo check) for the app crate
-        run: cargo clippy -p taskbud --all-targets -- -D warnings
+      # On the platform it ships on: internal/secret's Windows Credential
+      # Manager backend writes and reads back a real credential, in the
+      # format the Rust releases did.
+      - name: Unit tests
+        run: go test ./...
 
-      # LTO/codegen settings of the release profile can surface warnings the
-      # debug profile does not; this is the profile release.yml ships.
-      - name: Clippy, release profile
-        run: cargo clippy --release -p taskbud --all-targets -- -D warnings
+      - name: Build taskbud.exe (the release script) and run the release gates
+        run: |
+          node scripts/build-exe.mjs --no-gates
+          python tools/check_dll_imports.py release-out/taskbud.exe
+          python tools/check_embedded.py release-out/taskbud.exe
+          python tools/check_winres.py release-out/taskbud.exe "${{ steps.version.outputs.version }}"
 
       # The installer and uninstaller are `irm | iex`'d by users; nothing else
       # compiles them, so parse them here.

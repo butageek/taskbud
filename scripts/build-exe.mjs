@@ -8,12 +8,16 @@
 //      binary, with mygo's identity linked in through its ldflags hooks:
 //      the app's name, version and identifier, and `production=1`, without
 //      which mygo treats a plain `go build` as a development build (web
-//      inspector on, localhost pages trusted).
+//      inspector on, localhost pages trusted);
+//   3. the release gates on the result.
 //
 // Usage, from the repo root, after `npm run build` put the UI in dist/:
-//     node scripts/build-exe.mjs [--out <file>] [--goarch amd64|arm64]
+//     node scripts/build-exe.mjs [--out <file>] [--goarch amd64|arm64] [--no-gates]
 // The default output is release-out/taskbud.exe (gitignored). GOOS is always
-// windows: phase one is Windows-only.
+// windows: phase one is Windows-only. The build ends with the release gates
+// (tools/check_dll_imports.py, check_embedded.py, check_winres.py) on the
+// result — the workflows pass --no-gates and run the same three as their own
+// steps, each a named check.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -88,7 +92,26 @@ if (build.error) fail(`cannot run go: ${build.error.message}`);
 if (build.status !== 0) process.exit(build.status ?? 1);
 
 console.log(`built ${out.slice(root.length + 1)} v${pkg.version} (${(readFileSync(out).length / 1024 / 1024).toFixed(1)} MB)`);
-console.log("release gates: python3 tools/check_dll_imports.py <exe> · tools/check_embedded.py <exe> · tools/check_winres.py <exe> <version>");
+
+// 3. The release gates, on what was just built — the same three release.yml
+//    runs as its own steps. A Windows exe proves nothing until it runs on
+//    Windows, but these do not need it to.
+if (!process.argv.includes("--no-gates")) {
+  const python = ["python3", "python"].find((p) => spawnSync(p, ["--version"]).status === 0);
+  if (!python) {
+    console.warn("SKIP the release gates: no python3 on PATH (CI runs them as its own steps)");
+  } else {
+    for (const args of [
+      ["tools/check_dll_imports.py", out],
+      ["tools/check_embedded.py", out],
+      ["tools/check_winres.py", out, pkg.version],
+    ]) {
+      const gate = spawnSync(python, args, { cwd: root, stdio: "inherit" });
+      if (gate.error) fail(`cannot run ${args[0]}: ${gate.error.message}`);
+      if (gate.status !== 0) process.exit(gate.status ?? 1);
+    }
+  }
+}
 
 function fail(message) {
   console.error(`FAIL: ${message}`);

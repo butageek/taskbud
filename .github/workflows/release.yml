@@ -1,5 +1,5 @@
 # Release: pushing a version tag (v0.1.0) builds Taskbud on windows-latest
-# MSVC and publishes a GitHub Release with three files:
+# and publishes a GitHub Release with three files:
 #
 #   taskbud-<version>-win64.zip   the portable exe (+ LICENSE, README) — the
 #                                   install unit, what tools/install.ps1 fetches
@@ -10,20 +10,29 @@
 #
 # Follows maxtokens' release.yml (same author). Lessons kept on purpose:
 #
-# * MSVC only, NEVER windows-gnu/mingw: mingw cannot link Microsoft's static
-#   WebView2Loader lib, so the exe imports WebView2Loader.dll and dies at
-#   startup with STATUS_DLL_NOT_FOUND on user machines (pound's lesson;
-#   tools/check_dll_imports.py is the gate). A WSL cross-build is a compile
-#   check, nothing more.
+# * Pure Go, CGO_ENABLED=0, so the exe needs no redistributable and no
+#   WebView2Loader.dll: mygo reaches the WebView2 Runtime through the
+#   runtime's own client library, not Microsoft's loader (the mingw lesson of
+#   the Rust builds, kept because it still applies to anything linked in).
+#   tools/check_dll_imports.py remains the gate that proves it. A WSL
+#   cross-build is a compile check, nothing more; the release is built here.
 #
-# * The Tauri CLI builds the exe (`npx tauri build --no-bundle`), not plain
-#   cargo: the CLI compiles the `tauri` crate with its `custom-protocol`
-#   feature, which is what makes the crate embed dist/ and load it. Without
-#   it the crate is in dev mode and the window tries localhost:1420 — the
-#   v0.1.0 maxtokens bug. A grep for the UI's hashed asset name proves the UI
-#   is inside the exe.
+# * scripts/build-exe.mjs builds the exe, never a bare `go build`: it writes
+#   the Windows resources (the icon the Start menu shortcut points at, the
+#   version information) as a .syso for the linker, and links mygo's identity
+#   in with -ldflags — `-X github.com/egoist/mygo.production=1` above all,
+#   without which mygo runs a plain `go build` as a development build (web
+#   inspector on, localhost pages trusted). The same script runs in CI and
+#   locally, so a release is never built a second way.
 #
-# * Static CRT (`+crt-static`): user machines may lack the VC++ redistributable.
+# * The UI is embedded with `//go:embed all:dist` (main.go) and served by
+#   mygo. Gates on the artefact: tools/check_embedded.py proves every file of
+#   dist/ is in the exe, by name and by content (Go's embed keeps the bytes
+#   verbatim; its file table stores names without their directory, which is
+#   why the old grep for "assets/<name>.js" no longer applies), and
+#   tools/check_winres.py proves the icon group and the version the tag
+#   spells. v0.1.0 shipped without /app-icon.png because no gate looked at
+#   every file; this one does.
 #
 # * Packaging goes through Python's zipfile (tools/package.py): the `tar` that
 #   `shell: bash` finds on a Windows runner is GNU tar, whose `-a` does not
@@ -32,9 +41,10 @@
 # The asset name pattern `taskbud-<version>-win64.zip` is a contract with
 # tools/install.ps1 and README.md — rename it there too if it ever changes here.
 #
-# Version truth: the tag must equal both `[workspace.package] version` in
-# Cargo.toml and `version` in package.json (tauri.conf.json points at
-# package.json, so the exe's version resource follows it).
+# Version truth: the tag must equal `version` in package.json, the one source.
+# scripts/build-exe.mjs puts it into the exe's version resource and hands it
+# to mygo, which the app reports (mygo.App.Version) and the updater compares
+# with the newest release.
 
 name: Release
 
@@ -56,9 +66,10 @@ jobs:
           # below: checkout ends with refs/tags/<tag> pointing at the commit.
           fetch-depth: 0
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
 
       - uses: actions/setup-node@v5
         with:
@@ -66,22 +77,21 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Verify the tag matches the workspace version (Cargo.toml and package.json)
+      - name: Verify the tag matches the version (package.json, the one source)
         shell: bash
         run: |
           TAG_VER="${GITHUB_REF_NAME#v}"
-          CARGO_VER="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
           NPM_VER="$(node -p "require('./package.json').version")"
           if ! [[ "$TAG_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Not a release tag (expected vX.Y.Z): $GITHUB_REF_NAME" >&2
             exit 1
           fi
-          if [ "$TAG_VER" != "$CARGO_VER" ] || [ "$TAG_VER" != "$NPM_VER" ]; then
-            echo "Version mismatch: tag=$TAG_VER workspace=$CARGO_VER package.json=$NPM_VER" >&2
-            echo "Bump [workspace.package] version in Cargo.toml AND version in package.json, commit, then tag that commit." >&2
+          if [ "$TAG_VER" != "$NPM_VER" ]; then
+            echo "Version mismatch: tag=$TAG_VER package.json=$NPM_VER" >&2
+            echo "Bump version in package.json, commit, then tag that commit." >&2
             exit 1
           fi
-          echo "Releasing $CARGO_VER"
+          echo "Releasing $NPM_VER"
 
       - name: Fetch the annotated tag object (the release notes)
         shell: bash
@@ -113,71 +123,48 @@ jobs:
           fi
           echo "Release notes: $BYTES bytes from the $TAG tag object"
 
-      - name: Test core and UI before building
+      - name: Test everything before building
+        shell: bash
         run: |
-          cargo test -p taskbud-core
           npm ci
+          go test ./...
           npm run check
           npm test
+          python -m unittest discover -s tools/tests
 
-      # The Tauri CLI, not a plain cargo build: it compiles the `tauri` crate
-      # with its `custom-protocol` feature, which is what makes the app embed
-      # dist/ and load it. --no-bundle skips the NSIS/MSI installers (the
-      # portable exe is the install unit); the CLI runs beforeBuildCommand
-      # itself (npm run build → tsc + vite). The exe lands in the workspace
-      # target dir: target/release/taskbud.exe.
-      - name: Build Taskbud (Tauri CLI, MSVC, static CRT)
-        shell: bash
-        run: npx tauri build --no-bundle
-        env:
-          # User machines may lack the VC++ redistributable (VCRUNTIME140.dll).
-          RUSTFLAGS: -C target-feature=+crt-static
-
-      # The UI is embedded as assets keyed by their path in dist/. A dev-mode
-      # build embeds nothing, so the built asset's hashed name (read from
-      # dist/index.html — it changes with every UI change) can only be in the
-      # exe if the UI is. The file contents are brotli-compressed, so the HTML
-      # itself is not greppable; the key is.
-      - name: Refuse an exe that does not embed the UI (dev mode)
+      # The release script, the same one CI cross-builds with: the UI from
+      # `npm run build`, the Windows resources from package.json's version,
+      # then `go build` cross-compiled without cgo, stripped, GUI subsystem,
+      # with mygo's identity linked in. The exe lands in release-out/
+      # (never dist/, which Vite owns and empties).
+      - name: Build Taskbud (scripts/build-exe.mjs — UI, resources, go build)
         shell: bash
         run: |
-          # Vite 8 emits src="/assets/<name>.js" (older Vite: "./assets/..."); accept both.
-          ASSET="$(sed -n 's/.*src="[^"]*\/assets\/\([^"/]*\.js\)".*/\1/p' dist/index.html)"
-          if [ -z "$ASSET" ]; then
-            echo "No bundled script found in dist/index.html — did the UI build?" >&2
-            exit 1
-          fi
-          echo "UI entry asset: $ASSET"
-          COUNT="$(grep -a -c -F -- "assets/$ASSET" target/release/taskbud.exe || true)"
-          if [ "${COUNT:-0}" -lt 1 ]; then
-            echo "target/release/taskbud.exe does not embed the UI (assets/$ASSET not found)." >&2
-            echo "A plain cargo build leaves tauri in dev mode: the window loads localhost:1420." >&2
-            exit 1
-          fi
-          echo "The exe embeds the UI ($COUNT match)"
+          npm run build
+          node scripts/build-exe.mjs --no-gates
 
-      # The UI's other files are embedded the same way, keyed by their path in
-      # dist/. v0.1.0 shipped without /app-icon.png (sidebar logo, empty list):
-      # public/app-icon.png matched the generated `app-icon.png` ignore rule, so
-      # it was never committed and a fresh checkout's dist/ simply lacked it.
-      # Every other gate passed; a broken image reached the user.
+      # The three gates follow as steps of their own (the script would run
+      # them too, given the chance): each is a named check on the run.
+
+      # The UI is embedded as files kept verbatim (//go:embed, main.go). The
+      # gate looks for every file of dist/ in the exe, by name and by content:
+      # a hashed asset name changes with every UI change, so its presence
+      # proves the UI that was built is the UI in the exe; a plain `go build`
+      # without dist/ does not compile at all.
       - name: Refuse an exe that does not embed every file in dist/
         shell: bash
-        run: |
-          MISSING=0
-          while IFS= read -r file; do
-            COUNT="$(grep -a -c -F -- "${file#./}" target/release/taskbud.exe || true)"
-            if [ "${COUNT:-0}" -lt 1 ]; then
-              echo "target/release/taskbud.exe does not embed dist/$file (is the source file tracked in git?)" >&2
-              MISSING=1
-            fi
-          done < <(cd dist && find . -type f | sort)
-          if [ "$MISSING" -ne 0 ]; then exit 1; fi
-          echo "The exe embeds every file in dist/ ($(find dist -type f | wc -l) files)"
+        run: python tools/check_embedded.py release-out/taskbud.exe
+
+      # The icon the Start menu shortcut points at (icon group 1) and the
+      # version Explorer shows: it must be the tag's, which proves the
+      # resources were generated for this build and not left over.
+      - name: Refuse an exe without the icon and the tag's version
+        shell: bash
+        run: python tools/check_winres.py release-out/taskbud.exe "${GITHUB_REF_NAME#v}"
 
       - name: Refuse an exe that needs a DLL we do not ship
         shell: bash
-        run: python tools/check_dll_imports.py target/release/taskbud.exe
+        run: python tools/check_dll_imports.py release-out/taskbud.exe
 
       - name: Package (zip + SHA256SUMS.txt; notes.md came from the tag step)
         shell: bash
@@ -185,7 +172,7 @@ jobs:
           # release-out/, never dist/: Vite owns dist/ and empties it on every build.
           VER="${GITHUB_REF_NAME#v}"
           mkdir -p release-out
-          python tools/package.py target/release/taskbud.exe "$VER" release-out
+          python tools/package.py release-out/taskbud.exe "$VER" release-out
           (cd release-out && sha256sum "taskbud-${VER}-win64.zip" > SHA256SUMS.txt)
           ls -l release-out
           cat release-out/SHA256SUMS.txt
