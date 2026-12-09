@@ -205,8 +205,8 @@ func (c *Client) openAICompatible(ctx context.Context, system, user string, json
 	if err != nil {
 		return "", err
 	}
-	text, _ := pointer(resp, "choices", 0, "message", "content").(string)
-	if text == "" {
+	text, ok := pointer(resp, "choices", 0, "message", "content").(string)
+	if !ok {
 		return "", Error("unexpected response shape: " + truncate(compact(resp), 300))
 	}
 	return text, nil
@@ -225,8 +225,8 @@ func (c *Client) anthropic(ctx context.Context, system, user string) (string, er
 	if err != nil {
 		return "", err
 	}
-	text, _ := pointer(resp, "content", 0, "text").(string)
-	if text == "" {
+	text, ok := pointer(resp, "content", 0, "text").(string)
+	if !ok {
 		return "", Error("unexpected response shape: " + truncate(compact(resp), 300))
 	}
 	return text, nil

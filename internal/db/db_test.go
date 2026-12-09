@@ -635,6 +635,40 @@ func TestParseDate(t *testing.T) {
 	}
 }
 
+func TestNullStatusPatchDefaultsToTodo(t *testing.T) {
+	d := newDB(t)
+	done := create(t, d, models.CreateTaskInput{Title: "done", Status: statusPtr(models.StatusDone)})
+	var patch models.UpdateTaskInput
+	patch.Status = nullPatch[models.Status]()
+	updated, err := d.UpdateTask(done.ID, patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Task.Status != models.StatusTodo || updated.Task.CompletedAt != nil {
+		t.Fatalf("null status patch = %+v, want status=todo and completedAt=nil", updated.Task)
+	}
+	stored, err := d.GetTask(done.ID)
+	if err != nil || stored.Status != models.StatusTodo {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+}
+
+func TestOpenHandlesURISpecialCharsInPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "user#1?percent%20", "taskbud.db")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open(%q): %v", path, err)
+	}
+	defer d.Close()
+	if _, err := d.CreateTask(input("works")); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := d.ListTasks(false)
+	if err != nil || len(tasks) != 1 || tasks[0].Title != "works" {
+		t.Fatalf("tasks = %+v, %v", tasks, err)
+	}
+}
+
 // ---- small helpers keeping the test bodies close to the Rust originals ----
 
 func ptr(s string) *string { return &s }

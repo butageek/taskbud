@@ -311,3 +311,22 @@ func TestClientConfigIsNormalized(t *testing.T) {
 		t.Fatalf("cfg = %+v, key = %q", c.Config(), c.apiKey)
 	}
 }
+
+func TestEmptyStringCompletionIsAccepted(t *testing.T) {
+	f := newFake(t, func(w http.ResponseWriter, r request, _ int) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.path == "/messages" {
+			_, _ = w.Write([]byte(`{"content":[{"type":"text","text":""}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":""}}]}`))
+	})
+	oai := New(Config{Provider: "openai", BaseURL: f.srv.URL, Model: "m"}, "k")
+	if out, err := oai.Complete(context.Background(), "s", "u"); err != nil || out != "" {
+		t.Fatalf("openai empty completion = %q, %v", out, err)
+	}
+	ant := New(Config{Provider: "anthropic", BaseURL: f.srv.URL, Model: "m"}, "k")
+	if out, err := ant.Complete(context.Background(), "s", "u"); err != nil || out != "" {
+		t.Fatalf("anthropic empty completion = %q, %v", out, err)
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,10 +77,19 @@ END`,
 END`,
 }
 
-// pragmas carries, on the DSN, what the Rust original set right after opening
-// so that it holds for every connection the pool may ever open: WAL, a relaxed
-// sync, a busy timeout, and referential integrity (the cascade deletes).
-const pragmas = "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)"
+// pragmasQuery carries, on the DSN, what the Rust original set right after
+// opening so that it holds for every connection the pool may ever open: WAL, a
+// relaxed sync, a busy timeout, and referential integrity (the cascade deletes).
+const pragmasQuery = "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)"
+
+// dsnFor turns a filesystem path or `:memory:` into a SQLite URI DSN so paths
+// containing `#`, `?` or `%` are not misparsed as URI delimiters.
+func dsnFor(path string) string {
+	if path == ":memory:" {
+		return ":memory:?" + pragmasQuery
+	}
+	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: pragmasQuery}).String()
+}
 
 // DB is an open database. Safe for concurrent use: one connection serves every
 // caller in turn, as the Rust original's single Connection behind a mutex did,
@@ -103,7 +113,7 @@ func Open(path string) (*DB, error) {
 func OpenMemory() (*DB, error) { return open(":memory:") }
 
 func open(path string) (*DB, error) {
-	store, err := sql.Open("sqlite", path+pragmas)
+	store, err := sql.Open("sqlite", dsnFor(path))
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +325,10 @@ func (d *DB) UpdateTask(id string, input models.UpdateTaskInput) (*models.Update
 		task.Notes = input.Notes.OrZero()
 	}
 	if input.Status.IsSet() {
-		next := input.Status.OrZero()
+		next, ok := input.Status.Get()
+		if !ok || next == "" {
+			next = models.StatusTodo
+		}
 		switch {
 		case next != task.Status:
 			task.CompletedAt = nil
