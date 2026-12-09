@@ -83,12 +83,14 @@ END`,
 const pragmasQuery = "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)"
 
 // dsnFor turns a filesystem path or `:memory:` into a SQLite URI DSN so paths
-// containing `#`, `?` or `%` are not misparsed as URI delimiters.
+// containing `#`, `?` or `%` are not misparsed as URI delimiters. OmitHost
+// keeps Go's net/url from inserting `//` before a Windows drive letter
+// (`file://C:/...`), which SQLite would reject as an invalid URI authority.
 func dsnFor(path string) string {
 	if path == ":memory:" {
 		return ":memory:?" + pragmasQuery
 	}
-	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: pragmasQuery}).String()
+	return (&url.URL{Scheme: "file", OmitHost: true, Path: filepath.ToSlash(path), RawQuery: pragmasQuery}).String()
 }
 
 // DB is an open database. Safe for concurrent use: one connection serves every

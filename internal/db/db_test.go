@@ -654,7 +654,9 @@ func TestNullStatusPatchDefaultsToTodo(t *testing.T) {
 }
 
 func TestOpenHandlesURISpecialCharsInPath(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "user#1?percent%20", "taskbud.db")
+	// `#`, space and `%` are valid on Windows NTFS and Linux alike, and would
+	// break an unescaped file: URI.
+	path := filepath.Join(t.TempDir(), "user#1 percent%20", "taskbud.db")
 	d, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open(%q): %v", path, err)
@@ -666,6 +668,12 @@ func TestOpenHandlesURISpecialCharsInPath(t *testing.T) {
 	tasks, err := d.ListTasks(false)
 	if err != nil || len(tasks) != 1 || tasks[0].Title != "works" {
 		t.Fatalf("tasks = %+v, %v", tasks, err)
+	}
+	if got := dsnFor("C:/Users/a#1?b/taskbud.db"); got != "file:C:/Users/a%231%3Fb/taskbud.db?"+pragmasQuery {
+		t.Fatalf("dsnFor(windows path) = %q", got)
+	}
+	if got := dsnFor("/tmp/a#1/taskbud.db"); got != "file:/tmp/a%231/taskbud.db?"+pragmasQuery {
+		t.Fatalf("dsnFor(unix path) = %q", got)
 	}
 }
 
