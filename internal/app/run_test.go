@@ -231,7 +231,7 @@ func TestTraceAppendsTimestampedLines(t *testing.T) {
 func TestInitTraceRedirectsTheLogger(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "trace.log")
 	t.Setenv(TraceEnv, path)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	t.Cleanup(closeTrace)
 	if !InitTrace() {
 		t.Fatal("InitTrace should report tracing on")
 	}

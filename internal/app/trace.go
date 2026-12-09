@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -18,6 +19,11 @@ import (
 // TraceEnv is the variable that names the trace file.
 const TraceEnv = "TASKBUD_TRACE"
 
+var (
+	traceMu  sync.Mutex
+	traceOut *os.File
+)
+
 // InitTrace makes log output go to the trace file as well, when there is
 // one. It returns whether tracing is on.
 func InitTrace() bool {
@@ -29,10 +35,30 @@ func InitTrace() bool {
 	if err != nil {
 		return false
 	}
+	traceMu.Lock()
+	old := traceOut
+	traceOut = f
 	// The file first: io.MultiWriter stops at the first writer that fails,
 	// and a GUI-subsystem build has no usable stderr.
 	log.SetOutput(io.MultiWriter(f, os.Stderr))
+	traceMu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
 	return true
+}
+
+// closeTrace restores the standard logger and closes the trace file handle, so
+// tests on Windows can remove their temporary directory cleanly.
+func closeTrace() {
+	traceMu.Lock()
+	old := traceOut
+	traceOut = nil
+	log.SetOutput(os.Stderr)
+	traceMu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
 }
 
 // Trace appends a timestamped line to the trace file, when there is one.

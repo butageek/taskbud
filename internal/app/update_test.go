@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -312,6 +313,9 @@ func TestUpdaterStartWaitsForTheAppToSettle(t *testing.T) {
 }
 
 func TestUpdaterWithoutALauncherOffWindows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("this platform launches the installer")
+	}
 	quiet(t)
 	// The production spawn refuses off Windows with the same message the
 	// Rust shell had.
@@ -319,6 +323,6 @@ func TestUpdaterWithoutALauncherOffWindows(t *testing.T) {
 	u.logPath = func() string { return filepath.Join(t.TempDir(), "update.log") }
 	u.Set(update.State{Kind: update.Available, Version: "1.0.0"})
 	if err := u.Install(); err == nil {
-		t.Skip("this platform can launch the installer")
+		t.Fatal("expected Install to refuse off Windows")
 	}
 }
