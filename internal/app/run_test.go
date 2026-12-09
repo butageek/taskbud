@@ -137,7 +137,11 @@ func TestPageURLAndTheServedPolicy(t *testing.T) {
 	files := fstest(t, map[string]string{"index.html": "<!doctype html><title>T</title>", "a.js": "x"})
 	srv := httptest.NewServer(withCSP(mygo.FileServer(files)))
 	defer srv.Close()
-	for path, wantType := range map[string]string{"/": "text/html", "/a.js": "text/javascript", "/route": "text/html"} {
+	for path, wantTypes := range map[string][]string{
+		"/":      {"text/html"},
+		"/a.js":  {"text/javascript", "application/javascript"},
+		"/route": {"text/html"},
+	} {
 		resp, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -145,8 +149,16 @@ func TestPageURLAndTheServedPolicy(t *testing.T) {
 		if got := resp.Header.Get("Content-Security-Policy"); got != contentSecurityPolicy {
 			t.Errorf("%s: CSP = %q", path, got)
 		}
-		if !strings.HasPrefix(resp.Header.Get("Content-Type"), wantType) {
-			t.Errorf("%s: type = %q", path, resp.Header.Get("Content-Type"))
+		ct := resp.Header.Get("Content-Type")
+		matched := false
+		for _, prefix := range wantTypes {
+			if strings.HasPrefix(ct, prefix) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			t.Errorf("%s: type = %q (want prefix in %v)", path, ct, wantTypes)
 		}
 		resp.Body.Close()
 	}

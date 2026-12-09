@@ -579,6 +579,7 @@ func TestOpenCreatesTheDatabaseFileAndPragmas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer d.Close()
 	tasks, err := d.ListTasks(false)
 	if err != nil || len(tasks) != 1 {
 		t.Fatalf("tasks = %+v, %v", tasks, err)
