@@ -1,0 +1,3 @@
+# Keep LF line endings across platforms (including Windows CI runners) so
+# Biome's format check and shell/script tools see identical files everywhere.
+* text=auto eol=lf
