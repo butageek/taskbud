@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"io/fs"
 	"log"
 	"net/http"
@@ -70,13 +71,28 @@ func Run(a *App, o Options) error {
 	mygo.App.OnQuit(func() { Trace("RunEvent::Exit pid=%d", os.Getpid()) })
 	mygo.App.WhenReady(func() {
 		if err := s.setup(o); err != nil {
-			log.Printf("error while building Taskbud: %v", err)
-			Trace("setup failed: %v", err)
+			if !errors.Is(err, errReported) { // its reason is already on the user's screen
+				log.Printf("error while building Taskbud: %v", err)
+				Trace("setup failed: %v", err)
+			}
 			mygo.App.Exit(1)
 		}
 	})
 	return mygo.App.Run()
 }
+
+// errReported is setup's answer when it told the user itself what is wrong
+// and is waiting for them to read it: there is nothing left to log or to do
+// but exit once they close the message.
+var errReported = errors.New("reported to the user")
+
+// noWebView2 is what a Windows without the WebView2 Runtime is told. Every
+// release of Taskbud has needed the runtime (the Tauri ones crashed without
+// it); saying so is the least the app can do.
+const noWebView2 = "Taskbud shows its window with the Microsoft Edge WebView2 Runtime, which this " +
+	"Windows installation does not have.\n\nInstall it from Microsoft —\n" +
+	"https://developer.microsoft.com/microsoft-edge/webview2/\n\n" +
+	"— or update Microsoft Edge, which brings it, then start Taskbud again."
 
 // shell is the desktop side of the app: its window and tray, and whether a
 // quit is under way.
@@ -93,6 +109,17 @@ type shell struct {
 // schedules the first update check — the tray's menu, the hotkey and the
 // check, in the order the Tauri shell set them up.
 func (s *shell) setup(o Options) error {
+	// mygo panics when a window showing a page is asked of a platform that
+	// has no webview; the user gets a message instead.
+	if !mygo.WebViewAvailable() {
+		log.Print("no WebView2 Runtime: cannot show the window")
+		Trace("setup failed: no WebView2 Runtime")
+		go func() {
+			mygo.Dialog.Error("Taskbud cannot start", noWebView2)
+			mygo.App.Exit(1)
+		}()
+		return errReported
+	}
 	s.win = s.newWindow()
 	tray, err := s.newTray(o.TrayIcon, s.app.Settings().Hotkey)
 	if err != nil {
