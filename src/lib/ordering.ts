@@ -7,7 +7,8 @@
  *
  * The frontend uses this to compute `orderKey` for optimistic inserts; the backend
  * accepts the client key only when it is canonical and really between the neighbours.
- * Test vectors are shared with the Rust tests (`shared_vectors_with_frontend`).
+ * Test vectors are shared with the Go tests (`TestSharedVectorsWithFrontend`,
+ * internal/ordering/ordering_test.go).
  */
 
 const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";

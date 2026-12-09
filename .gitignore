@@ -3,9 +3,9 @@ dist/
 # Only the generated 1024px source. public/app-icon.png (the copy the UI loads)
 # is tracked: CI's checkout must have it or the exe ships without it.
 /app-icon.png
-src-tauri/target/
+# Rust build leftovers from before the mygo port (target/ is 8 GB of stale
+# artefacts): delete the folder and this line together.
 target/
-src-tauri/gen/schemas/
 *.log
 .DS_Store
 __pycache__/

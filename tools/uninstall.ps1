@@ -197,7 +197,7 @@ else {
 }
 
 if ($PurgeData) {
-    # dev.taskbud.app: the Tauri identifier - holds taskbud.db (every task)
+    # dev.taskbud.app: the bundle identifier - holds taskbud.db (every task)
     # and settings.json (provider, theme, hotkey). Deleted only on request.
     $dataDir = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'dev.taskbud.app'
     if (Test-Path -LiteralPath $dataDir) {

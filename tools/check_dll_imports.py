@@ -2,10 +2,13 @@
 """Fail if taskbud.exe imports any DLL outside the Windows system set.
 
 Prevents shipping releases that die at startup with STATUS_DLL_NOT_FOUND
-(0xC0000135) on machines lacking a redistributable — VCRUNTIME140.dll /
-MSVCP140.dll (an MSVC build without `-C target-feature=+crt-static`) or
-WebView2Loader.dll (a windows-gnu/mingw build). release.yml builds with the
-static CRT and runs this on the exe before packaging.
+(0xC0000135) on machines lacking something the build assumed — a
+redistributable (VCRUNTIME140.dll / MSVCP140.dll), or WebView2Loader.dll,
+which a build linked against Microsoft's loader would need beside the exe.
+The app is pure Go and mygo reaches the WebView2 Runtime through the
+runtime's own client library, so the exe needs no DLL but Windows'
+(mygo loads what it needs lazily; the last builds imported kernel32.dll
+alone). release.yml runs this on the exe before packaging.
 
 Adapted from pound's scripts/check_dll_imports.py (MIT, same author).
 
@@ -18,14 +21,16 @@ import sys
 # so an import of them is not something the release has to carry. Exact names,
 # compared case-insensitively. Sources: Microsoft's API-set documentation
 # (api-ms-win-* / ext-ms-* names are contracts the loader maps onto the real
-# system DLLs) and the `#[link(name = "...")]` / raw-dylib `link!("x.dll")`
-# names in what a Tauri 2 app links on MSVC: wry, tao, webview2-com(+sys),
-# the enabled features of the `windows` / `windows-sys` crates (msimg32.dll =
-# muda's tray-menu AlphaBlend; dwmapi.dll, uxtheme.dll, comctl32.dll, imm32.dll
-# = tao's windows), Rust's std (kernel32, ntdll, ws2_32, advapi32, userenv,
-# bcryptprimitives) and the MSVC CRT (ucrtbase, msvcrt). Everything else —
-# the VC++ redistributable, WebView2Loader.dll, any third-party DLL — is
-# refused: ship it next to the exe or fix the build.
+# system DLLs) and what the desktop stacks Taskbud has shipped link on
+# Windows: the Tauri 2 app (wry, tao, webview2-com, the `windows` crates —
+# msimg32.dll was muda's tray menu, dwmapi.dll, uxtheme.dll, comctl32.dll,
+# imm32.dll tao's windows) and now mygo with Go's runtime and its WebView2
+# client (kernel32, ntdll, ws2_32, advapi32, userenv, bcryptprimitives,
+# ole32, shell32, user32, gdi32, version, winhttp…). The set is a superset
+# on purpose: a DLL an earlier stack imported stays allowed, so the gate
+# keeps describing "system" rather than "what this build happens to use".
+# Everything else — a VC++ redistributable, WebView2Loader.dll, any
+# third-party DLL — is refused: ship it next to the exe or fix the build.
 SYSTEM_DLLS = {
     "advapi32.dll", "bcrypt.dll", "bcryptprimitives.dll", "combase.dll",
     "comctl32.dll", "comdlg32.dll", "crypt32.dll", "cryptbase.dll",
@@ -108,7 +113,7 @@ def main() -> int:
     foreign = sorted(d for d in imports if not is_system(d))
     if foreign:
         print(f"FAIL: {exe} imports non-system DLLs: " + ", ".join(foreign))
-        print("      Build with RUSTFLAGS=-C target-feature=+crt-static on MSVC (never mingw),")
+        print("      Build pure Go with CGO_ENABLED=0 through scripts/build-exe.mjs,")
         print("      or ship the DLL next to the exe.")
         return 1
     print(f"OK: {exe} imports only Windows system DLLs ({len(imports)}): " + ", ".join(sorted(imports)))

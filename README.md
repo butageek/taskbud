@@ -1,6 +1,6 @@
 # <img src="public/app-icon.png" width="40" height="40" alt=""> Taskbud
 
-Fast, keyboard-first hierarchical todo app for Windows (Tauri 2 + React + Rust).
+Fast, keyboard-first hierarchical todo app for Windows (Go + React 19, on [mygo](https://github.com/egoist/mygo) and WebView2).
 Capture a thought in a hotkey and work with it in **List**, **Board** (kanban) or **Timeline**
 (Gantt) views — all projections of one tree.
 
@@ -36,25 +36,37 @@ Capture a thought in a hotkey and work with it in **List**, **Board** (kanban) o
 
 | Layer | Choice |
 |---|---|
-| Shell | Tauri 2 (WebView2 on Windows) — ~8 MB exe (under 4 MB download), fast cold start, tray + global hotkey + single-instance |
-| Backend | Rust: `rusqlite` (bundled SQLite, WAL, FTS5), `ureq` (pure-Rust TLS) for AI provider checks, `keyring` for the OS keychain |
-| Frontend | React 19 + TypeScript (strict), Vite 8, Tailwind CSS v4, Radix primitives, dnd-kit, @tanstack/react-virtual, Zustand, date-fns, sonner |
-| Quality | `cargo test` (core: ordering / db / LLM provider config), `node --test` (ordering parity + NL parser), `tsc --noEmit`, Biome |
+| Shell | mygo (pure Go, no cgo) on WebView2 — tray, global hotkey, single instance, typed IPC; a ~17 MB exe (a 7 MB download) that needs no redistributable and ships no DLL |
+| Backend | Go 1.27: `modernc.org/sqlite` (pure-Go SQLite, WAL, FTS5), `net/http` for AI provider checks and the release feed, the Windows Credential Manager (`advapi32`) for the OS keychain |
+| Frontend | React 19 + TypeScript (strict), Vite 8, Tailwind CSS v4, Radix primitives, dnd-kit, @tanstack/react-virtual, Zustand, date-fns, sonner, `mygo-runtime` |
+| Quality | `go test` (ordering / db / models / LLM / settings / secret / hotkey / update / shell), `go vet`, `gofmt`, `node --test` (ordering parity + NL parser + hotkey recorder), `tsc --noEmit`, Biome, `python3 -m unittest discover -s tools/tests` (the release gates) |
 
 ### Layout
 
 ```
-core/                 taskbud-core — platform-independent domain crate (no Tauri deps, testable anywhere)
-  src/ordering.rs     fractional ordering keys (LexoRank-style) + rebalancing
-  src/db.rs           SQLite schema, FTS5 triggers, CRUD, move/cycle checks, auto-rebalance
-  src/llm.rs          OpenAI-compatible + Anthropic clients (provider config, model listing, connectivity check)
-  src/update.rs       update check: release-tag parsing, version compare, states (pure, unit-tested)
-  src/settings.rs     settings.json (non-secret)
-  src/secret.rs       API keys in the OS keychain
-src-tauri/            Tauri shell: windows, tray, hotkey, typed IPC commands, updater (threads + installer)
-scripts/make-icon.mjs  the app icon drawn in code (an SDF scene, zero dependencies); `npm run icon` renders it and derives every size in src-tauri/icons/ from it
+main.go               the exe: --quit / --forget-keys without ever opening a window, the single-instance
+                      handover, and the UI itself (dist/, embedded with //go:embed)
+internal/app/         the shell: the service the webview calls (service.go), window, tray, hotkey,
+                      updater and installer (update.go), tracing
+  internal/ordering/  fractional ordering keys (LexoRank-style) + rebalancing
+  internal/db/        SQLite schema, FTS5 triggers, CRUD, move/cycle checks, auto-rebalance
+  internal/models/    Task, the inputs (the tri-state patch), the results
+  internal/llm/       OpenAI-compatible + Anthropic clients (provider config, model listing, connectivity check)
+  internal/update/    update check: release-tag parsing, version compare, states (pure, unit-tested)
+  internal/settings/  settings.json (non-secret)
+  internal/secret/    API keys in the OS credential store (the Windows one speaks the format the
+                      Rust releases wrote, so saved keys survive the upgrade)
+  internal/hotkey/    accelerator syntax translation (what older settings.json files hold → mygo)
+scripts/make-icon.mjs the app icon drawn in code (an SDF scene, zero dependencies); `npm run icon`
+                      renders it into icons/icon.ico, icons/tray.png and public/app-icon.png
+scripts/winres.mjs    the exe's Windows resources — the icon, the version information, the
+                      manifest — as the .syso the Go linker links in
+scripts/build-exe.mjs the release build: the UI, the resources, then `go build` — one script for
+                      release.yml and for a local cross-build
 src/                  React app
-  lib/ordering.ts     TS port of ordering.rs (optimistic inserts), shares test vectors with Rust
+  lib/api.ts          the bridge to Go: every call the stores make, over mygo's runtime
+  lib/ordering.ts     TS port of internal/ordering (optimistic inserts), shares test vectors with it
+  lib/hotkey.ts       records the quick-capture accelerator from a key press
   lib/nl.ts           natural-language parser for quick capture
   store/tasks.ts      normalized store (byId + children) with optimistic create/update/delete/move
   store/selectors.ts  visible rows (filter + collapsed), board tasks, subtree progress
@@ -63,8 +75,8 @@ src/                  React app
 ```
 
 **One source of truth, three projections.** Tasks live in a normalized Zustand store;
-every mutation is applied optimistically, sent over typed IPC, and reconciled with the
-server's canonical row (including any rebalanced `orderKey`s).
+every mutation is applied optimistically, sent over mygo's typed IPC, and reconciled with the
+canonical row Go returns (including any rebalanced `orderKey`s).
 
 ### Ordering keys
 
@@ -111,20 +123,25 @@ Options — `-Version X.Y.Z`, `-DownloadUrl <https url>`, `-InstallDir <dir>`, `
 
 ## From source
 
-Prerequisites: Windows 10/11, [Rust](https://rustup.rs) (MSVC toolchain), Node 22.12+ (CI uses 24), WebView2 Runtime (preinstalled on Windows 11; the installer bootstraps it otherwise).
+Prerequisites: Windows 10/11, [Go](https://go.dev/dl/) 1.27.3+ (the exact version is in `go.mod`; the build is pure Go, so no C toolchain), Node 22.12+ (CI uses 24), WebView2 Runtime (preinstalled on Windows 11; on Windows 10 it comes with Microsoft Edge — without it Taskbud says so and points you to Microsoft's download).
 
 ```bash
 npm install
-npm run tauri dev      # Vite + cargo, hot reload
+npm run build        # the UI, into dist/ — the exe embeds it at compile time
+npm run build:exe    # scripts/build-exe.mjs: Windows resources + go build → release-out/taskbud.exe
 ```
 
-Scripts: `npm run build` (typecheck + bundle), `npm test` (TS unit tests), `npm run lint`, `cargo test -p taskbud-core` (Rust unit tests), `npm run icon` (regenerate the app icons and the in-app `public/app-icon.png`).
+`npm run build:exe` cross-compiles from anywhere (`GOOS=windows`, `CGO_ENABLED=0`); on Windows, run `release-out\taskbud.exe`. From another OS the result is a compile check and the subject of the release gates — a Windows exe proves nothing until it runs on Windows.
+
+`npm run dev` serves the UI in a browser for layout work (outside the app there is no Go behind it, so loading fails softly). For hot reload *inside* the app, start a development build of the exe with `MYGO_DEV_URL=http://localhost:1420`.
+
+Scripts: `npm run build` (typecheck + bundle), `npm test` (TS unit tests), `npm run lint`, `go test ./...` (Go unit tests), `npm run icon` (regenerate the icons: `icons/`, and the in-app `public/app-icon.png`).
 
 Working on the code with an AI agent? [`AGENTS.md`](AGENTS.md) has the commands, conventions and release checklist.
 
 ### Releases
 
-Push an annotated `vX.Y.Z` tag whose version matches `Cargo.toml` and `package.json` (`tauri.conf.json` points at `package.json`). [`release.yml`](.github/workflows/release.yml) builds on `windows-latest` **MSVC** with `npx tauri build --no-bundle` and a static CRT, refuses an exe that does not embed the UI (or any other file in `dist/`) or that imports a non-system DLL ([`tools/check_dll_imports.py`](tools/check_dll_imports.py)), and publishes `taskbud-<version>-win64.zip` + `SHA256SUMS.txt` — the two files the one-liner above fetches. CI ([`ci.yml`](.github/workflows/ci.yml)) lints and tests `taskbud-core` and the UI on Ubuntu, and lints the Tauri crate and parses the PowerShell scripts on Windows.
+Push an annotated `vX.Y.Z` tag whose version matches `package.json` — the one source of the version. [`release.yml`](.github/workflows/release.yml) builds on `windows-latest` with [`scripts/build-exe.mjs`](scripts/build-exe.mjs) (pure Go, no cgo), then verifies the artefact rather than the green check: it refuses an exe that does not embed every file of `dist/` ([`tools/check_embedded.py`](tools/check_embedded.py)), that lacks the icon or the tag's version ([`tools/check_winres.py`](tools/check_winres.py)) or that imports a non-system DLL ([`tools/check_dll_imports.py`](tools/check_dll_imports.py)), and publishes `taskbud-<version>-win64.zip` + `SHA256SUMS.txt` — the two files the one-liner above fetches. CI ([`ci.yml`](.github/workflows/ci.yml)) builds and tests the UI and every Go package on Ubuntu (ending in a cross-build through the same script and the same gates), and runs the tests, the build and the gates natively on Windows, where it also parses the PowerShell scripts.
 
 ### AI provider
 
@@ -137,7 +154,9 @@ For local models no key is required; `ollama serve` or LM Studio's local server 
 
 ### Data
 
-`%APPDATA%\dev.taskbud.app\taskbud.db` (SQLite, WAL) and `settings.json`. API keys in
+`%APPDATA%\dev.taskbud.app\taskbud.db` (SQLite, WAL) and `settings.json`; the window's last
+position lives beside them. The webview keeps the UI's own preferences (the view, the filter,
+collapsed rows, the theme) in `%LOCALAPPDATA%\dev.taskbud.app\EBWebView`. API keys live in
 Windows Credential Manager under the service `Taskbud` (`taskbud.exe --forget-keys` removes them).
 
 ## Keyboard shortcuts
@@ -162,4 +181,4 @@ Windows Credential Manager under the service `Taskbud` (`taskbud.exe --forget-ke
 
 - Undo/redo stack across all mutations · recurring tasks · tags & saved filters
 - Drag-to-schedule on the timeline · milestones · critical path
-- Sync (CRDT or server) · macOS/Linux builds (Tauri already supports both; UI has no Windows-only code)
+- Sync (CRDT or server) · macOS/Linux builds (mygo runs on both and the UI has no Windows-only code; the shell — keychain, installer, hotkeys — is Windows-only today)

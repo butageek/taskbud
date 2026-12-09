@@ -213,8 +213,8 @@ function Get-TaskbudProcesses {
 }
 
 # Graceful first: `taskbud.exe --quit` is handed to the running instance
-# (single-instance plugin), which removes its tray icon and exits - the tray's
-# own Quit. A force-killed tray app leaves a ghost icon until the mouse
+# (a second launch hands its arguments to the first), which removes its tray
+# icon and exits - the tray's own Quit. A force-killed tray app leaves a ghost icon until the mouse
 # touches it, so the graceful path is the one that matters; force after a
 # grace period covers an instance that ignores the request.
 function Stop-Taskbud {
@@ -345,7 +345,7 @@ try {
         throw
     }
     # Future-proofing: if a release ever ships helper DLLs next to the exe,
-    # bring them along (MSVC builds link everything statically today).
+    # bring them along (the pure-Go build links everything statically today).
     Get-ChildItem -LiteralPath $binDir -Filter '*.dll' -ErrorAction SilentlyContinue | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $InstallDir -Force
     }

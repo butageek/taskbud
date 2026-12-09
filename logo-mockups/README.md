@@ -41,8 +41,7 @@ tree. The rest of the folder is the exploration record.
 
 1. Redraw the chosen scene in `scripts/make-icon.mjs`: the scene is a set of capsules with a
    color each (see `ROWS`). Transparent outside the capsules.
-2. `npm run icon` regenerates `app-icon.png`, `public/app-icon.png` and `src-tauri/icons/*`.
-   Delete the untracked `src-tauri/icons/android/` and `src-tauri/icons/ios/` folders the CLI
-   creates; only the Windows sizes are used.
+2. `npm run icon` regenerates `app-icon.png`, `public/app-icon.png`, `icons/icon.ico` and
+   `icons/tray.png` from it — nothing to clean up afterwards.
 3. Run `npm run check`, `npm test` and `npm run build`. Look at 16/32/64 px in the gallery and on
    both taskbar themes before tagging a release.
