@@ -71,10 +71,13 @@ func Run(a *App, o Options) error {
 	mygo.App.OnQuit(func() { Trace("RunEvent::Exit pid=%d", os.Getpid()) })
 	mygo.App.WhenReady(func() {
 		if err := s.setup(o); err != nil {
-			if !errors.Is(err, errReported) { // its reason is already on the user's screen
-				log.Printf("error while building Taskbud: %v", err)
-				Trace("setup failed: %v", err)
+			if errors.Is(err, errReported) {
+				// Its reason is already on the user's screen; the dialog's
+				// goroutine exits the app once they close it.
+				return
 			}
+			log.Printf("error while building Taskbud: %v", err)
+			Trace("setup failed: %v", err)
 			mygo.App.Exit(1)
 		}
 	})

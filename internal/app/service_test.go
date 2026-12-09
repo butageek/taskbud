@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/egoist/mygo"
+
 	"github.com/butageek/taskbud/internal/llm"
 	"github.com/butageek/taskbud/internal/models"
 	"github.com/butageek/taskbud/internal/secret"
@@ -414,6 +416,13 @@ func TestUpdateMethodsDriveTheUpdater(t *testing.T) {
 	if view, _ := s.GetUpdateState(ctx); view.State != update.Available || view.Version == nil || *view.Version != "9.0.0" {
 		t.Fatalf("state = %+v", view)
 	}
+}
+
+func TestServiceBindsWithMygo(t *testing.T) {
+	_, s, _ := newTestApp(t)
+	// BindAs validates every exported method's parameter and return types
+	// against mygo's IPC/tsgen rules and panics on any incompatible signature.
+	mygo.BindAs("Api", s)
 }
 
 func ptr[T any](v T) *T { return &v }
