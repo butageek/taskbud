@@ -226,14 +226,19 @@ func TestUpdatePatchesAndTracksCompletion(t *testing.T) {
 	if after.Title != "A" || after.DueDate != nil || after.Priority != 0 {
 		t.Fatalf("a refused patch changed the task: %+v", after)
 	}
-	// An empty patch only bumps updated_at.
+	// An empty patch changes nothing but updated_at, which moves forward.
 	before, _ := d.GetTask(a.ID)
 	same, err := d.UpdateTask(a.ID, models.UpdateTaskInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := json.Marshal(same.Task); string(got) != taskJSON(t, *before) {
+	untouched := same.Task
+	untouched.UpdatedAt = before.UpdatedAt
+	if got, _ := json.Marshal(untouched); string(got) != taskJSON(t, *before) {
 		t.Fatalf("empty patch changed the task: %+v → %+v", *before, same.Task)
+	}
+	if same.Task.UpdatedAt < before.UpdatedAt {
+		t.Fatalf("updated_at went backwards: %s → %s", before.UpdatedAt, same.Task.UpdatedAt)
 	}
 	if _, err := d.UpdateTask("missing", set(models.StatusDone)); err == nil {
 		t.Fatal("patching a missing task fails")
