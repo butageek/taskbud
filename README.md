@@ -54,8 +54,8 @@ internal/app/         the shell: the service the webview calls (service.go), win
   internal/llm/       OpenAI-compatible + Anthropic clients (provider config, model listing, connectivity check)
   internal/update/    update check: release-tag parsing, version compare, states (pure, unit-tested)
   internal/settings/  settings.json (non-secret)
-  internal/secret/    API keys in the OS credential store (the Windows one speaks the format the
-                      Rust releases wrote, so saved keys survive the upgrade)
+  internal/secret/    API keys in the OS credential store (Windows Credential Manager, keeping
+                      the exact credential format so saved keys survive upgrades)
   internal/hotkey/    accelerator syntax translation (what older settings.json files hold → mygo)
 scripts/make-icon.mjs the app icon drawn in code (an SDF scene, zero dependencies); `npm run icon`
                       renders it into icons/icon.ico, icons/tray.png and public/app-icon.png

@@ -6,8 +6,6 @@
 // (internal/app/update.go) owns the goroutines, the events and the installer;
 // everything here is pure and unit-tested, and the only network call is a
 // plain GET that runs on the caller's goroutine (never the main thread).
-//
-// It is a 1:1 port of the former Rust `core/src/update.rs`.
 package update
 
 import (
@@ -35,7 +33,7 @@ var LatestURL = "https://api.github.com/repos/butageek/taskbud/releases/latest"
 // build without one reports 0.0.0, which any release is newer than.
 var Current = "0.0.0"
 
-// Error is an update failure (the Rust `CoreError::Update`).
+// Error is an update failure.
 type Error string
 
 func (e Error) Error() string { return "update: " + string(e) }

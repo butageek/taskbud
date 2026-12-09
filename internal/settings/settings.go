@@ -1,7 +1,5 @@
 // Package settings holds the non-secret app settings, persisted as pretty JSON
 // in the app data directory. API keys never live here — see internal/secret.
-//
-// It is a 1:1 port of the former Rust `core/src/settings.rs`.
 package settings
 
 import (
@@ -49,7 +47,7 @@ func Load(path string) (Settings, error) {
 		return s, err
 	}
 	// Decoding into the defaults fills in what an older file lacks, field by
-	// field, as the Rust original's `#[serde(default)]` did.
+	// field.
 	if err := json.Unmarshal(data, &s); err != nil {
 		log.Printf("settings file corrupt (%v); using defaults", err)
 		return Default(), nil

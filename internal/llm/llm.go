@@ -1,8 +1,7 @@
 // Package llm is a minimal LLM client for the provider configured in
 // settings: non-streaming, provider-agnostic, anything OpenAI-compatible
 // (OpenAI, Ollama, LM Studio, Groq, OpenRouter, DeepSeek, vLLM…) plus
-// Anthropic's Messages API. It is a 1:1 port of the former Rust
-// `core/src/llm.rs`.
+// Anthropic's Messages API.
 package llm
 
 import (
@@ -19,9 +18,8 @@ import (
 	"unicode/utf8"
 )
 
-// Error is a failed request or an answer the provider's API does not shape as
-// expected (the Rust `CoreError::Llm`): its text is what the settings dialog
-// shows.
+// Error is a failed request or an answer whose shape the provider's API does
+// not match: its text is what the settings dialog shows.
 type Error string
 
 func (e Error) Error() string { return string(e) }

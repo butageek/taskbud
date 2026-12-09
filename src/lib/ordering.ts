@@ -1,5 +1,5 @@
 /**
- * Fractional ordering keys — TypeScript port of `core/src/ordering.rs`.
+ * Fractional ordering keys — TypeScript port of `internal/ordering/ordering.go`.
  *
  * Keys are base-62 fractional digit strings (`0-9A-Za-z`). Invariants: no trailing
  * `0`, and no key is a prefix of another within one sibling list. Byte-wise string

@@ -1,6 +1,6 @@
 // Package db is Taskbud's SQLite persistence: all queries live here so the
-// webview never touches SQL. It is a 1:1 port of the former Rust
-// `core/src/db.rs`, on the pure-Go SQLite driver (modernc.org/sqlite, no cgo).
+// webview never touches SQL, using the pure-Go SQLite driver
+// (modernc.org/sqlite, no cgo).
 //
 // Schema notes
 //   - `order_key` is a fractional-indexing key (see internal/ordering); BINARY
@@ -77,9 +77,9 @@ END`,
 END`,
 }
 
-// pragmasQuery carries, on the DSN, what the Rust original set right after
-// opening so that it holds for every connection the pool may ever open: WAL, a
-// relaxed sync, a busy timeout, and referential integrity (the cascade deletes).
+// pragmasQuery applies connection-level pragmas on the DSN so they hold for
+// every connection the pool may ever open: WAL, a relaxed sync, a busy
+// timeout, and referential integrity (for cascade deletes).
 const pragmasQuery = "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)"
 
 // dsnFor turns a filesystem path or `:memory:` into a SQLite URI DSN so paths
@@ -94,8 +94,8 @@ func dsnFor(path string) string {
 }
 
 // DB is an open database. Safe for concurrent use: one connection serves every
-// caller in turn, as the Rust original's single Connection behind a mutex did,
-// and a transaction's statements all run on the connection that began it.
+// caller in turn, and a transaction's statements all run on the connection
+// that began it.
 type DB struct {
 	store *sql.DB
 	fts   bool

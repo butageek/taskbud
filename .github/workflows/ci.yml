@@ -112,8 +112,8 @@ jobs:
           npm run build
 
       # On the platform it ships on: internal/secret's Windows Credential
-      # Manager backend writes and reads back a real credential, in the
-      # format the Rust releases did.
+      # Manager backend writes and reads back a real credential in the
+      # established `<user>.<service>` UTF-16LE format.
       - name: Unit tests
         run: go test ./...
 

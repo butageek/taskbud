@@ -9,7 +9,7 @@ export interface CascadePatch {
 }
 
 /**
- * Pure mirror of `core/src/db.rs`'s tree completion rules so optimistic status
+ * Pure mirror of `internal/db/db.go`'s tree completion rules so optimistic status
  * edits land in a single frame — parent cascade, ancestor completion/reopen,
  * and collapse/expand all happen together instead of flickering in two steps
  * when IPC replies.

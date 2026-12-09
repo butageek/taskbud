@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { between, ceiling, isBetween, isValid } from "./ordering.ts";
 
-test("shared vectors with core/src/ordering.rs", () => {
+test("shared vectors with internal/ordering/ordering_test.go", () => {
   assert.equal(between(), "U");
   assert.equal(between("U"), "V");
   assert.equal(between(null, "U"), "F");

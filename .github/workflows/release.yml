@@ -12,8 +12,7 @@
 #
 # * Pure Go, CGO_ENABLED=0, so the exe needs no redistributable and no
 #   WebView2Loader.dll: mygo reaches the WebView2 Runtime through the
-#   runtime's own client library, not Microsoft's loader (the mingw lesson of
-#   the Rust builds, kept because it still applies to anything linked in).
+#   runtime's own client library, not Microsoft's loader.
 #   tools/check_dll_imports.py remains the gate that proves it. A WSL
 #   cross-build is a compile check, nothing more; the release is built here.
 #

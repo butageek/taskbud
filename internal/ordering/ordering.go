@@ -10,8 +10,6 @@
 // inserting between two neighbours only ever writes the single new row.
 // The TypeScript frontend mirrors this package verbatim (`src/lib/ordering.ts`)
 // so it can create rows optimistically; the shared test vectors live in both.
-//
-// This is a 1:1 port of the former Rust `core/src/ordering.rs`.
 package ordering
 
 import (
@@ -46,7 +44,7 @@ func (e BoundsError) Error() string {
 	return fmt.Sprintf("ordering bounds are not strictly increasing: %s >= %s", debugString(e.Lower), debugString(e.Upper))
 }
 
-// debugString formats s the way Rust's `{:?}` did in the error messages.
+// debugString quotes s for error messages.
 func debugString(s string) string { return fmt.Sprintf("%q", s) }
 
 func digit(b byte) (byte, bool) {
@@ -127,7 +125,7 @@ func Between(a, b string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !IsValid(string(key)) { // what the Rust original debug_asserted
+	if !IsValid(string(key)) {
 		panic(fmt.Sprintf("generated non-canonical key %q", key))
 	}
 	return string(key), nil

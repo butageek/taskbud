@@ -678,7 +678,7 @@ func TestOpenHandlesURISpecialCharsInPath(t *testing.T) {
 	}
 }
 
-// ---- small helpers keeping the test bodies close to the Rust originals ----
+// ---- small helpers for concise test fixtures ----
 
 func ptr(s string) *string { return &s }
 

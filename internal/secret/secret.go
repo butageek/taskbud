@@ -2,11 +2,10 @@
 // settings files or the webview. Environment variables are a fallback for
 // headless setups: TASKBUD_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY.
 //
-// It is a 1:1 port of the former Rust `core/src/secret.rs`. The store itself
-// is the platform file: secret_windows.go speaks to the Windows Credential
-// Manager in the exact format the Rust `keyring` crate wrote, so the keys
-// users saved with earlier releases are found, and `--forget-keys` removes
-// them.
+// The store itself lives in the platform file: secret_windows.go speaks to the
+// Windows Credential Manager using Taskbud's established `<user>.<service>`
+// UTF-16LE format, so keys saved by earlier releases are found and
+// `--forget-keys` removes them.
 package secret
 
 import (
@@ -25,7 +24,7 @@ const Service = "Taskbud"
 // KeyProviders are the providers whose API key may be saved.
 var KeyProviders = []string{"openai", "anthropic"}
 
-// Error is a failure of the credential store (the Rust `CoreError::Keyring`).
+// Error is a failure of the credential store.
 type Error string
 
 func (e Error) Error() string { return "credential store: " + string(e) }
@@ -61,9 +60,8 @@ func (unsupportedStore) set(string, string, string) error { return errors.New("u
 
 func (unsupportedStore) delete(string) error { return errors.New("unsupported platform") }
 
-// TargetName is the credential's target name: `<user>.<service>`, the keyring
-// crate's convention for `Entry::new(Service, user)`, which is what Taskbud's
-// Rust releases called.
+// TargetName is the credential's target name: `<user>.<service>`, matching the
+// format earlier Taskbud releases stored on Windows.
 func TargetName(provider string) string {
 	return UserName(provider) + "." + Service
 }
@@ -134,8 +132,7 @@ func GetAPIKey(provider string) string {
 }
 
 // envKey reads the environment: TASKBUD_API_KEY first, then the provider's own
-// variable. As the Rust original, the first variable that is *set* decides,
-// even when it is blank.
+// variable. The first variable that is *set* decides, even when it is blank.
 func envKey(provider string) (string, bool) {
 	var names []string
 	switch provider {

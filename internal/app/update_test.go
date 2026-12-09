@@ -317,8 +317,7 @@ func TestUpdaterWithoutALauncherOffWindows(t *testing.T) {
 		t.Skip("this platform launches the installer")
 	}
 	quiet(t)
-	// The production spawn refuses off Windows with the same message the
-	// Rust shell had.
+	// Off Windows, the production spawn refuses with ErrNotSupported.
 	u := NewUpdater(nil)
 	u.logPath = func() string { return filepath.Join(t.TempDir(), "update.log") }
 	u.Set(update.State{Kind: update.Available, Version: "1.0.0"})

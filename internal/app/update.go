@@ -3,8 +3,6 @@
 // updater's threads and the installer. The pure halves live in the other
 // internal/ packages; this one needs a desktop (mygo) for most of it, and
 // keeps what can be tested free of it.
-//
-// It takes the place of the former `src-tauri` crate.
 package app
 
 import (

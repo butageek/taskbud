@@ -19,7 +19,7 @@ func init() {
 }
 
 // windowsStore keeps secrets as Windows Generic credentials in the Credential
-// Manager, in the format the Rust `keyring` crate (3.x, windows-native) used:
+// Manager in Taskbud's established format:
 //
 //	TargetName       "<user>.<service>", here "taskbud:<provider>:api-key.Taskbud"
 //	UserName         "<user>"
@@ -27,8 +27,8 @@ func init() {
 //	Persist          CRED_PERSIST_ENTERPRISE
 //	CredentialBlob   the key as UTF-16, little endian, no terminator
 //
-// Matching it byte for byte is what makes a key saved by a Rust release
-// readable, and one left behind deletable, by this build.
+// Keeping this layout byte for byte ensures keys saved by earlier releases
+// stay readable and deletable across upgrades.
 type windowsStore struct{}
 
 // credential is wincred.h's CREDENTIALW: only Windows 64-bit layouts (amd64,
@@ -117,8 +117,8 @@ func (windowsStore) set(target, user, secret string) error {
 		return errors.New(fmt.Sprintf("the key is too long (%d bytes as UTF-16, %d allowed)", len(units)*2, credMaxBlobSize))
 	}
 	// Password strings are stored as UTF-16, little endian: the native
-	// charset for Windows strings, which keeps the entry interoperable with
-	// native Windows credential APIs. No terminator, as keyring wrote it.
+	// charset for Windows strings, keeping entries interoperable with native
+	// Windows credential APIs and earlier releases (no NUL terminator).
 	blob := make([]byte, len(units)*2)
 	for i, u := range units {
 		binary.LittleEndian.PutUint16(blob[2*i:], u)
@@ -152,8 +152,7 @@ func (windowsStore) delete(target string) error {
 }
 
 // failure turns what CredReadW/CredWriteW/CredDeleteW left in GetLastError
-// into an error, with the names the keyring crate used; a missing entry is
-// ErrNotFound.
+// into an error; a missing entry is ErrNotFound.
 func failure(lastErr error) error {
 	var errno syscall.Errno
 	if !errors.As(lastErr, &errno) {

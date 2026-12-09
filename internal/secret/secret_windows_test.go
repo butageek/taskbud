@@ -26,9 +26,9 @@ func utf16le(s string) []byte {
 	return out
 }
 
-// The store must speak the format the Rust `keyring` crate wrote: this is the
-// proof, against the real Credential Manager (it runs in the Windows CI job).
-func TestWindowsCredentialMatchesTheKeyringFormat(t *testing.T) {
+// The store must speak Taskbud's established Windows Credential Manager
+// format: this verifies it against the real Credential Manager (in Windows CI).
+func TestWindowsCredentialFormat(t *testing.T) {
 	provider := fmt.Sprintf("test-%d", time.Now().UnixNano())
 	target, user := TargetName(provider), UserName(provider)
 	var s windowsStore
@@ -51,7 +51,7 @@ func TestWindowsCredentialMatchesTheKeyringFormat(t *testing.T) {
 		t.Fatalf("set: %v", err)
 	}
 
-	// Read the raw credential the way keyring's extract_credential did.
+	// Read the raw credential back directly via CredReadW to verify its layout.
 	name, err := windows.UTF16PtrFromString(target)
 	if err != nil {
 		t.Fatal(err)

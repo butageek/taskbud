@@ -36,7 +36,7 @@ func TestPatchTellsAbsentNullAndValueApart(t *testing.T) {
 	if v, ok := in.Status.Get(); !ok || v != StatusDone {
 		t.Errorf("status = %q, %v", v, ok)
 	}
-	// priority: null → the zero value, as Rust's unwrap_or_default.
+	// priority: null → the zero value.
 	if v := in.Priority.OrZero(); v != 0 {
 		t.Errorf("priority.OrZero() = %d", v)
 	}

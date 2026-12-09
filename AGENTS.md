@@ -54,7 +54,7 @@ or the store.
 
 ```
 main.go        the exe: --quit / --forget-keys without a window, the single-instance handover, the embedded UI
-internal/      the domain, each package a 1:1 port of a file of the former Rust crate:
+internal/      the domain packages:
                ordering, db (SQLite + FTS5), models (the tri-state patch), llm, settings, secret,
                update (the pure half), hotkey (accelerator syntax), app (the shell: the service the
                webview calls, window, tray, hotkey, updater + installer, trace)
@@ -76,15 +76,13 @@ tools/         install.ps1 / uninstall.ps1 (irm | iex, must stay self-contained)
   machines and bare CI runners.
 - **Comments explain why.** Design rationale, business rules, non-obvious behaviour and lessons
   learned stay in the code; `release.yml`'s header is the house example. Don't strip them when
-  refactoring, and don't add narration of what the next line obviously does. The domain packages
-  say what Rust file they port: keep that line while the two are compared.
+  refactoring, and don't add narration of what the next line obviously does.
 - **Commits.** An imperative subject that says what changed and why in one line (`release.yml:
   stage release artifacts in release-out/ (vite build empties dist/)`), a body with the
   rationale. One concern per commit.
 - **Tests travel in pairs.** The ordering-key test vectors are duplicated in
   `internal/ordering/ordering_test.go` and `src/lib/ordering.test.ts` on purpose — the TS port
-  must behave like the Go original. Change one, change the other. A Rust test that was ported
-  keeps its name and its assertions.
+  must behave like the Go original. Change one, change the other.
 - **Icons and resources are generated.** Never edit a PNG or the `.ico` in `icons/`, nor
   `public/app-icon.png`, by hand; change the scene in `scripts/make-icon.mjs` and run
   `npm run icon`. `public/app-icon.png` is tracked on purpose (it is what the UI loads); the
@@ -94,9 +92,9 @@ tools/         install.ps1 / uninstall.ps1 (irm | iex, must stay self-contained)
   - the bundle identifier `dev.taskbud.app` decides where users' data lives
     (`%APPDATA%\dev.taskbud.app`) and where the webview keeps the UI's preferences
     (`%LOCALAPPDATA%\dev.taskbud.app\EBWebView`);
-  - the keychain entries: service `Taskbud`, user `taskbud:<provider>:api-key`, which on Windows
-    is the credential `taskbud:<provider>:api-key.Taskbud` in the format the Rust `keyring` crate
-    wrote (`internal/secret/secret_windows.go`);
+  - the keychain entries: service `Taskbud`, user `taskbud:<provider>:api-key`, stored on Windows
+    as the generic credential `taskbud:<provider>:api-key.Taskbud` with a UTF-16LE blob
+    (`internal/secret/secret_windows.go`);
   - `taskbud-<version>-win64.zip` is what `tools/install.ps1` downloads;
   - the page origin `http://tauri.localhost`: WebView2 keys localStorage by origin, and the UI's
     preferences live there, which is why the UI is served from a scheme named `tauri`.

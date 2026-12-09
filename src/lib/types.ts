@@ -125,7 +125,7 @@ export interface ApiKeyStatus {
   isLocal: boolean;
 }
 
-/** Where the in-app updater stands (`taskbud-core`'s `update.rs`). */
+/** Where the in-app updater stands (`internal/update/update.go`). */
 export type UpdateStatus =
   | "unknown"
   | "checking"

@@ -1,6 +1,5 @@
 // Package models is Taskbud's data model: the task, the inputs of the
-// mutating commands, and the values they return. It is a 1:1 port of the former
-// Rust `core/src/models.rs` and `core/src/error.rs`; the JSON shapes are
+// mutating commands, and the values they return. The JSON shapes are
 // contracts with the webview (`src/lib/types.ts`).
 package models
 
@@ -32,8 +31,8 @@ func (s Status) DB() string {
 	return string(s)
 }
 
-// Parse reads a status from the `status` column; anything unknown is `todo`,
-// as the Rust original's `Status::parse` did.
+// Parse reads a status from the `status` column; anything unknown defaults to
+// `todo`.
 func Parse(s string) Status {
 	switch s {
 	case "in_progress":
@@ -45,8 +44,8 @@ func Parse(s string) Status {
 	}
 }
 
-// UnmarshalJSON accepts exactly the three spellings, as serde refused an
-// unknown variant: a typo from the webview is an error, never a silent "todo".
+// UnmarshalJSON accepts exactly the three spellings: a typo from the webview
+// is an error, never a silent "todo".
 func (s *Status) UnmarshalJSON(data []byte) error {
 	var v string
 	if err := json.Unmarshal(data, &v); err != nil {
@@ -173,8 +172,7 @@ func NullPatch[T any]() Patch[T] { return Patch[T]{set: true, null: true} }
 
 // Patch is a field of a patch document that tells three cases apart: absent
 // (leave the value alone), present and null (clear it), and present with a
-// value (set it). It takes the place of the Rust original's
-// `Option<Option<T>>` with serde's `double_option`.
+// value (set it).
 type Patch[T any] struct {
 	set   bool
 	null  bool
@@ -211,18 +209,17 @@ func (p Patch[T]) Get() (T, bool) {
 }
 
 // OrZero returns the value, or T's zero value when the field is absent or null.
-// It is the Rust `Option<Option<T>>::unwrap_or_default`.
 func (p Patch[T]) OrZero() T {
 	v, _ := p.Get()
 	return v
 }
 
-// ValidationError is a rejected input (the Rust `CoreError::Validation`).
+// ValidationError is a rejected input.
 type ValidationError struct{ Msg string }
 
 func (e *ValidationError) Error() string { return e.Msg }
 
-// NotFoundError reports a task that does not exist (`CoreError::TaskNotFound`).
+// NotFoundError reports a task that does not exist.
 type NotFoundError struct{ ID string }
 
 func (e *NotFoundError) Error() string { return fmt.Sprintf("task %s not found", e.ID) }

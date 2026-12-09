@@ -70,9 +70,8 @@ func withStore(t *testing.T, f *fakeStore) {
 	t.Cleanup(func() { store = old })
 }
 
-func TestTargetNameMatchesTheKeyringConvention(t *testing.T) {
-	// `Entry::new("Taskbud", "taskbud:openai:api-key")` stored under
-	// "<user>.<service>".
+func TestTargetNameFormat(t *testing.T) {
+	// Credentials are stored under "<user>.<service>".
 	if got := TargetName("openai"); got != "taskbud:openai:api-key.Taskbud" {
 		t.Fatalf("target = %q", got)
 	}

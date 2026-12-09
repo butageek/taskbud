@@ -8,10 +8,9 @@ import (
 )
 
 // parseDate reads a calendar date and returns it zero-padded (`2026-1-5` →
-// `2026-01-05`), reporting whether it is a real date. It accepts what the Rust
-// original's chrono `%Y-%m-%d` accepted: a year of up to four digits, or of
-// any length with a sign, and a month and a day of one or two digits; anything
-// else, and a day the month does not have, is refused.
+// `2026-01-05`), reporting whether it is a real date. It accepts a year of up
+// to four digits (or any length with an explicit sign) and a one- or two-digit
+// month and day; anything else, and a day the month does not have, is refused.
 func parseDate(s string) (string, bool) {
 	rest := s
 	signed := false
