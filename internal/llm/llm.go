@@ -7,6 +7,7 @@ package llm
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -128,8 +129,8 @@ func (c *Client) Config() Config { return c.cfg }
 
 // Ping is the connectivity check: a one-word completion, answered with (at
 // most) the first 80 characters the model said.
-func (c *Client) Ping() (string, error) {
-	out, err := c.completeWithMode(
+func (c *Client) Ping(ctx context.Context) (string, error) {
+	out, err := c.completeWithMode(ctx,
 		"You are a connectivity check. Reply with exactly the word OK and nothing else.", "ping", false)
 	if err != nil {
 		return "", err
@@ -138,14 +139,14 @@ func (c *Client) Ping() (string, error) {
 }
 
 // Complete answers a system and a user prompt.
-func (c *Client) Complete(system, user string) (string, error) {
-	return c.completeWithMode(system, user, true)
+func (c *Client) Complete(ctx context.Context, system, user string) (string, error) {
+	return c.completeWithMode(ctx, system, user, true)
 }
 
 // ListModels returns the model ids the configured endpoint offers.
 // OpenAI-compatible servers and Anthropic both expose `GET /models`; a local
 // server needs no key.
-func (c *Client) ListModels() ([]string, error) {
+func (c *Client) ListModels(ctx context.Context) ([]string, error) {
 	var url string
 	var headers [][2]string
 	if c.cfg.Provider == "anthropic" {
@@ -157,7 +158,7 @@ func (c *Client) ListModels() ([]string, error) {
 			headers = [][2]string{{"Authorization", "Bearer " + c.apiKey}}
 		}
 	}
-	resp, err := c.get(url, headers)
+	resp, err := c.get(ctx, url, headers)
 	if err != nil {
 		return nil, err
 	}
@@ -168,23 +169,23 @@ func (c *Client) ListModels() ([]string, error) {
 	return models, nil
 }
 
-func (c *Client) completeWithMode(system, user string, jsonMode bool) (string, error) {
+func (c *Client) completeWithMode(ctx context.Context, system, user string, jsonMode bool) (string, error) {
 	if c.cfg.Provider == "anthropic" {
-		return c.anthropic(system, user)
+		return c.anthropic(ctx, system, user)
 	}
 	if !jsonMode {
-		return c.openAICompatible(system, user, false)
+		return c.openAICompatible(ctx, system, user, false)
 	}
-	out, err := c.openAICompatible(system, user, true)
+	out, err := c.openAICompatible(ctx, system, user, true)
 	var llmErr Error
 	if errors.As(err, &llmErr) && strings.HasPrefix(string(llmErr), "HTTP 400") {
 		// The endpoint rejected JSON mode: ask again without response_format.
-		return c.openAICompatible(system, user, false)
+		return c.openAICompatible(ctx, system, user, false)
 	}
 	return out, err
 }
 
-func (c *Client) openAICompatible(system, user string, jsonMode bool) (string, error) {
+func (c *Client) openAICompatible(ctx context.Context, system, user string, jsonMode bool) (string, error) {
 	body := map[string]any{
 		"model":       c.cfg.Model,
 		"temperature": 0.3,
@@ -200,7 +201,7 @@ func (c *Client) openAICompatible(system, user string, jsonMode bool) (string, e
 	if c.apiKey != "" {
 		headers = append(headers, [2]string{"Authorization", "Bearer " + c.apiKey})
 	}
-	resp, err := c.post(c.cfg.BaseURL+"/chat/completions", headers, body)
+	resp, err := c.post(ctx, c.cfg.BaseURL+"/chat/completions", headers, body)
 	if err != nil {
 		return "", err
 	}
@@ -211,7 +212,7 @@ func (c *Client) openAICompatible(system, user string, jsonMode bool) (string, e
 	return text, nil
 }
 
-func (c *Client) anthropic(system, user string) (string, error) {
+func (c *Client) anthropic(ctx context.Context, system, user string) (string, error) {
 	body := map[string]any{
 		"model":       c.cfg.Model,
 		"max_tokens":  1500,
@@ -220,7 +221,7 @@ func (c *Client) anthropic(system, user string) (string, error) {
 		"messages":    []map[string]string{{"role": "user", "content": user}},
 	}
 	headers := [][2]string{{"x-api-key", c.apiKey}, {"anthropic-version", "2023-06-01"}}
-	resp, err := c.post(c.cfg.BaseURL+"/messages", headers, body)
+	resp, err := c.post(ctx, c.cfg.BaseURL+"/messages", headers, body)
 	if err != nil {
 		return "", err
 	}
@@ -231,20 +232,20 @@ func (c *Client) anthropic(system, user string) (string, error) {
 	return text, nil
 }
 
-func (c *Client) get(url string, headers [][2]string) (any, error) {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+func (c *Client) get(ctx context.Context, url string, headers [][2]string) (any, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, Error(c.describe(err))
 	}
 	return c.send(req, headers)
 }
 
-func (c *Client) post(url string, headers [][2]string, body any) (any, error) {
+func (c *Client) post(ctx context.Context, url string, headers [][2]string, body any) (any, error) {
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		return nil, Error(c.describe(err))
 	}
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(encoded))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(encoded))
 	if err != nil {
 		return nil, Error(c.describe(err))
 	}

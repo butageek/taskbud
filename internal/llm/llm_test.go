@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -153,7 +154,7 @@ func TestCompleteRetriesWithoutJSONModeOnHTTP400(t *testing.T) {
 	f := newFake(t, chatOK("hello"))
 	c := New(DefaultConfig(), "sk-test")
 	c.cfg.BaseURL = f.srv.URL
-	out, err := c.Complete("sys", "usr")
+	out, err := c.Complete(context.Background(), "sys", "usr")
 	if err != nil || out != "hello" {
 		t.Fatalf("Complete = %q, %v", out, err)
 	}
@@ -180,7 +181,7 @@ func TestPingAndLocalServerHints(t *testing.T) {
 	f := newFake(t, chatOK("  OK, said the model at length, and more, and more, and more, and more, and more, and more!  "))
 	c := New(Config{Provider: "openai", BaseURL: f.srv.URL}, "")
 	c.cfg.BaseURL = f.srv.URL // as if configured
-	out, err := c.Ping()
+	out, err := c.Ping(context.Background())
 	// Trimmed, then cut to 80 characters with an ellipsis.
 	if err != nil || !strings.HasPrefix(out, "OK, said the model") || utf8.RuneCountInString(out) != 81 || !strings.HasSuffix(out, "…") {
 		t.Fatalf("Ping = %q (%d runes), %v", out, utf8.RuneCountInString(out), err)
@@ -198,14 +199,14 @@ func TestPingAndLocalServerHints(t *testing.T) {
 	// A local server that is down explains itself; a remote one does not add the hint.
 	down := New(Config{Provider: "openai", BaseURL: "http://127.0.0.1:1/v1"}, "")
 	down.http.CloseIdleConnections()
-	_, err = down.Ping()
+	_, err = down.Ping(context.Background())
 	var llmErr Error
 	if !errors.As(err, &llmErr) || !strings.Contains(string(llmErr), "Is the local server running at http://127.0.0.1:1/v1?") {
 		t.Errorf("local error = %v", err)
 	}
 	remote := New(Config{Provider: "openai", BaseURL: "http://203.0.113.1:1/v1"}, "")
 	remote.http.Timeout = 1
-	_, err = remote.Ping()
+	_, err = remote.Ping(context.Background())
 	if !errors.As(err, &llmErr) || strings.Contains(string(llmErr), "Is the local server") {
 		t.Errorf("remote error = %v", err)
 	}
@@ -224,7 +225,7 @@ func TestProviderErrorsCarryHints(t *testing.T) {
 		})
 		client := New(DefaultConfig(), "k")
 		client.cfg.BaseURL = f.srv.URL
-		_, err := client.Complete("s", "u")
+		_, err := client.Complete(context.Background(), "s", "u")
 		want := fmt.Sprintf("HTTP %d%s: boom from the provider", c.status, c.hint)
 		if err == nil || err.Error() != want {
 			t.Errorf("status %d: err = %v, want %q", c.status, err, want)
@@ -240,11 +241,11 @@ func TestProviderErrorsCarryHints(t *testing.T) {
 	})
 	client := New(DefaultConfig(), "k")
 	client.cfg.BaseURL = f.srv.URL
-	_, err := client.Ping()
+	_, err := client.Ping(context.Background())
 	if err == nil || !strings.HasPrefix(err.Error(), "invalid JSON from provider: ") {
 		t.Errorf("non-JSON: err = %v", err)
 	}
-	_, err = client.Ping()
+	_, err = client.Ping(context.Background())
 	if err == nil || err.Error() != `unexpected response shape: {"choices":[]}` {
 		t.Errorf("shape: err = %v", err)
 	}
@@ -266,20 +267,20 @@ func TestListModelsAndAnthropic(t *testing.T) {
 	})
 	openai := New(DefaultConfig(), "sk-1")
 	openai.cfg.BaseURL = f.srv.URL
-	models, err := openai.ListModels()
+	models, err := openai.ListModels(context.Background())
 	if err != nil || len(models) != 1 || models[0] != "gpt-4o-mini" || f.calls[0].auth != "Bearer sk-1" || f.calls[0].method != "GET" {
 		t.Fatalf("ListModels = %v, %v (%+v)", models, err, f.calls[0])
 	}
 
 	anthropic := New(Config{Provider: "anthropic", BaseURL: f.srv.URL, Model: "claude-sonnet-4-5"}, "sk-ant")
-	models, err = anthropic.ListModels()
+	models, err = anthropic.ListModels(context.Background())
 	if err != nil || len(models) != 1 || models[0] != "claude-sonnet-4-5" {
 		t.Fatalf("anthropic ListModels = %v, %v", models, err)
 	}
 	if call := f.calls[1]; call.key != "sk-ant" || call.version != "2023-06-01" || call.path != "/models?limit=1000" {
 		t.Errorf("anthropic models request = %+v", call)
 	}
-	out, err := anthropic.Complete("sys", "usr")
+	out, err := anthropic.Complete(context.Background(), "sys", "usr")
 	if err != nil || out != "claude says hi" {
 		t.Fatalf("anthropic Complete = %q, %v", out, err)
 	}
@@ -291,7 +292,7 @@ func TestListModelsAndAnthropic(t *testing.T) {
 	// A local server sends no Authorization header, and an empty list is an error.
 	local := New(Config{Provider: "openai", BaseURL: f.srv.URL}, "")
 	local.cfg.BaseURL = f.srv.URL
-	if _, err := local.ListModels(); err != nil {
+	if _, err := local.ListModels(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if f.calls[3].auth != "" {
@@ -299,7 +300,7 @@ func TestListModelsAndAnthropic(t *testing.T) {
 	}
 	empty := newFake(t, func(w http.ResponseWriter, r request, _ int) { _, _ = w.Write([]byte(`{"data": []}`)) })
 	none := New(Config{Provider: "openai", BaseURL: empty.srv.URL}, "k")
-	if _, err := none.ListModels(); err == nil || !strings.Contains(err.Error(), "listed no models — check the base URL and API key") {
+	if _, err := none.ListModels(context.Background()); err == nil || !strings.Contains(err.Error(), "listed no models — check the base URL and API key") {
 		t.Errorf("empty list: err = %v", err)
 	}
 }
