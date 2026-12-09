@@ -45,8 +45,11 @@ test("refuses bare and shift-only keys", () => {
   assert.equal(shifted.kind, "rejected");
 });
 
-test("refuses keys the plugin's parser does not know", () => {
-  assert.equal(captureAccelerator(stroke("IntlBackslash", { ctrlKey: true })).kind, "rejected");
+test("refuses keys mygo cannot register", () => {
+  // The old recorder accepted these for Tauri; mygo has no virtual key for them.
+  for (const code of ["IntlBackslash", "Pause", "NumpadEqual", "ContextMenu", "Lang1"]) {
+    assert.equal(captureAccelerator(stroke(code, { ctrlKey: true })).kind, "rejected", code);
+  }
 });
 
 test("Shift+digit keeps the digit instead of the symbol", () => {
@@ -60,17 +63,36 @@ test("letters follow the layout character, not the physical position", () => {
   assert.equal(r.kind === "captured" && r.accelerator, "Ctrl+A");
 });
 
-test("function, numpad, punctuation and media keys use parser names", () => {
+test("function, numpad, punctuation and media keys use mygo's spelling", () => {
   const cases: [string, string][] = [
     ["F12", "Ctrl+F12"],
-    ["Numpad5", "Ctrl+Numpad5"],
-    ["Equal", "Ctrl+Equal"],
-    ["ArrowUp", "Ctrl+ArrowUp"],
+    ["F24", "Ctrl+F24"],
+    ["Numpad5", "Ctrl+Num5"],
+    ["NumpadAdd", "Ctrl+NumAdd"],
+    ["NumpadSubtract", "Ctrl+NumSub"],
+    ["NumpadMultiply", "Ctrl+NumMult"],
+    ["NumpadDivide", "Ctrl+NumDiv"],
+    ["NumpadDecimal", "Ctrl+NumDec"],
+    ["NumpadEnter", "Ctrl+Enter"],
+    ["Equal", "Ctrl+="],
+    ["Minus", "Ctrl+-"],
+    ["Comma", "Ctrl+,"],
+    ["Backquote", "Ctrl+`"],
+    ["Backslash", "Ctrl+\\"],
+    ["ArrowUp", "Ctrl+Up"],
+    ["ArrowLeft", "Ctrl+Left"],
+    ["PageDown", "Ctrl+PageDown"],
     ["MediaPlayPause", "Ctrl+MediaPlayPause"],
+    ["MediaTrackNext", "Ctrl+MediaNextTrack"],
+    ["MediaTrackPrevious", "Ctrl+MediaPreviousTrack"],
+    ["AudioVolumeUp", "Ctrl+VolumeUp"],
+    ["AudioVolumeMute", "Ctrl+VolumeMute"],
+    ["PrintScreen", "Ctrl+PrintScreen"],
+    ["CapsLock", "Ctrl+CapsLock"],
   ];
   for (const [code, accelerator] of cases) {
     const r = captureAccelerator(stroke(code, { ctrlKey: true }));
-    assert.equal(r.kind === "captured" && r.accelerator, accelerator);
+    assert.equal(r.kind === "captured" && r.accelerator, accelerator, code);
   }
 });
 
@@ -83,9 +105,17 @@ test("hotkeyParts renders the stored accelerator as key chips", () => {
   assert.deepEqual(hotkeyParts("Alt+Q"), ["Alt", "Q"]);
   assert.deepEqual(hotkeyParts("Ctrl+Shift+Space"), ["Ctrl", "Shift", "Space"]);
   assert.deepEqual(hotkeyParts("Control+Shift+Equal"), ["Ctrl", "Shift", "="]);
+  assert.deepEqual(hotkeyParts("Ctrl+Shift+="), ["Ctrl", "Shift", "="]);
   assert.deepEqual(hotkeyParts("CmdOrControl+K"), ["Ctrl", "K"]);
   assert.deepEqual(hotkeyParts("Super+NumpadAdd"), ["Win", "Num +"]);
+  assert.deepEqual(hotkeyParts("Super+NumAdd"), ["Win", "Num +"]);
   assert.deepEqual(hotkeyParts("Ctrl+Numpad5"), ["Ctrl", "Num 5"]);
+  assert.deepEqual(hotkeyParts("Ctrl+Num5"), ["Ctrl", "Num 5"]);
+  // The spellings releases up to 0.10 stored, shown as mygo writes them.
+  assert.deepEqual(hotkeyParts("Ctrl+ArrowUp"), ["Ctrl", "↑"]);
+  assert.deepEqual(hotkeyParts("Ctrl+Up"), ["Ctrl", "↑"]);
+  assert.deepEqual(hotkeyParts("Ctrl+MediaTrackNext"), ["Ctrl", "MediaNextTrack"]);
+  assert.deepEqual(hotkeyParts("Ctrl+VolumeUp"), ["Ctrl", "VolumeUp"]);
   assert.deepEqual(hotkeyParts("alt+q"), ["Alt", "Q"], "hand-written values are tolerated");
   assert.deepEqual(hotkeyParts(""), []);
 });

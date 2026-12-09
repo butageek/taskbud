@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { call } from "mygo-runtime";
 import type {
   ApiKeyStatus,
   CreateTaskInput,
@@ -14,40 +14,47 @@ import type {
 } from "./types";
 import { errorMessage } from "./utils.ts";
 
-async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+/**
+ * Calls a method of the Go service mygo binds as `Api` (internal/app/
+ * service.go: one method per entry below, same order). Go runs each call on
+ * a goroutine of its own, so the LLM calls may block for as long as they
+ * take. An optional argument left out arrives as null, which Go reads as
+ * "not given".
+ */
+async function invoke<T>(method: string, ...args: unknown[]): Promise<T> {
   try {
-    return await invoke<T>(cmd, args);
+    return await call<T>(`Api.${method}`, ...args);
   } catch (e) {
-    // Tauri serializes our CoreError as a plain string.
+    // A Go error rejects with a CallError; the stores expect a plain Error.
     throw new Error(errorMessage(e));
   }
 }
 
 export const api = {
-  listTasks: (includeArchived = false) => call<Task[]>("list_tasks", { includeArchived }),
-  createTask: (input: CreateTaskInput) => call<TaskResult>("create_task", { input }),
-  updateTask: (id: string, patch: UpdateTaskInput) => call<UpdateTaskResult>("update_task", { id, patch }),
+  listTasks: (includeArchived = false) => invoke<Task[]>("ListTasks", includeArchived),
+  createTask: (input: CreateTaskInput) => invoke<TaskResult>("CreateTask", input),
+  updateTask: (id: string, patch: UpdateTaskInput) => invoke<UpdateTaskResult>("UpdateTask", id, patch),
   /** Returns the ids that were removed (task + descendants). */
-  deleteTask: (id: string) => call<string[]>("delete_task", { id }),
-  moveTask: (input: MoveTaskInput) => call<TaskResult>("move_task", { input }),
-  searchTasks: (query: string, limit = 50) => call<Task[]>("search_tasks", { query, limit }),
+  deleteTask: (id: string) => invoke<string[]>("DeleteTask", id),
+  moveTask: (input: MoveTaskInput) => invoke<TaskResult>("MoveTask", input),
+  searchTasks: (query: string, limit = 50) => invoke<Task[]>("SearchTasks", query, limit),
 
-  getSettings: () => call<Settings>("get_settings"),
-  saveSettings: (settings: Settings) => call<Settings>("save_settings", { settings }),
-  llmPresets: () => call<LlmConfig[]>("llm_presets"),
-  apiKeyStatus: (provider?: string) => call<ApiKeyStatus>("api_key_status", { provider }),
-  setApiKey: (key: string, provider?: string) => call<void>("set_api_key", { key, provider }),
-  clearApiKey: (provider?: string) => call<void>("clear_api_key", { provider }),
+  getSettings: () => invoke<Settings>("GetSettings"),
+  saveSettings: (settings: Settings) => invoke<Settings>("SaveSettings", settings),
+  llmPresets: () => invoke<LlmConfig[]>("LlmPresets"),
+  apiKeyStatus: (provider?: string) => invoke<ApiKeyStatus>("APIKeyStatus", provider),
+  setApiKey: (key: string, provider?: string) => invoke<void>("SetAPIKey", key, provider),
+  clearApiKey: (provider?: string) => invoke<void>("ClearAPIKey", provider),
 
-  testLlm: (config?: LlmConfig, apiKey?: string) => call<string>("test_llm", { config, apiKey }),
+  testLlm: (config?: LlmConfig, apiKey?: string) => invoke<string>("TestLlm", config, apiKey),
   /** Model ids the endpoint lists; `apiKey` tests a key before it is saved. */
-  listModels: (config?: LlmConfig, apiKey?: string) => call<string[]>("list_models", { config, apiKey }),
+  listModels: (config?: LlmConfig, apiKey?: string) => invoke<string[]>("ListModels", config, apiKey),
 
-  getUpdateState: () => call<UpdateView>("get_update_state"),
+  getUpdateState: () => invoke<UpdateView>("GetUpdateState"),
   /** Resolves once the check is spawned; the result arrives as `taskbud:update`. */
-  checkForUpdates: () => call<void>("check_for_updates"),
+  checkForUpdates: () => invoke<void>("CheckForUpdates"),
   /** Runs the official installer, which stops and relaunches Taskbud. */
-  installUpdate: () => call<void>("install_update"),
+  installUpdate: () => invoke<void>("InstallUpdate"),
 };
 
 export type { KeyUpdate };

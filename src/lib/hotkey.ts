@@ -1,7 +1,10 @@
 /**
- * Global-hotkey accelerators in the syntax `tauri-plugin-global-shortcut`
- * parses (`Ctrl+Shift+Space`). The settings dialog records them from a
- * KeyboardEvent instead of asking people to spell the syntax by hand.
+ * Global-hotkey accelerators in the syntax mygo's GlobalShortcut parses
+ * (`Ctrl+Shift+Space`, `Ctrl+Up`, `Ctrl+=`, `Super+NumAdd`). The settings
+ * dialog records them from a KeyboardEvent instead of asking people to spell
+ * the syntax by hand. Releases up to 0.10 stored Tauri's spelling
+ * (`Ctrl+ArrowUp`, `Ctrl+Equal`); the Go side (internal/hotkey) translates
+ * those when it registers, and hotkeyParts still displays both.
  */
 
 /** The parts of a KeyboardEvent the capture needs (kept plain for tests). */
@@ -34,55 +37,60 @@ const MODIFIER_CODES = new Set([
 ]);
 
 /**
- * Non-character keys the plugin's parser knows, keyed by `KeyboardEvent.code`.
- * Letters and digits are derived in `acceleratorKey`; anything missing here
- * (like `IntlBackslash`) is rejected rather than sent to the backend to fail.
+ * Non-character keys mygo can register, keyed by `KeyboardEvent.code`, with
+ * their accelerator spelling. That set is mygo's documented accelerator list
+ * and, on Windows, the virtual keys it maps (its internal/windows/menu.go):
+ * letters and digits are derived in `acceleratorKey`. Anything missing here —
+ * Pause, NumpadEqual, IntlBackslash — cannot be a global shortcut in this
+ * app and is rejected rather than sent to the backend to fail.
  */
-const NAMED_KEYS = new Set([
-  "Backquote",
-  "Minus",
-  "Equal",
-  "BracketLeft",
-  "BracketRight",
-  "Backslash",
-  "Semicolon",
-  "Quote",
-  "Comma",
-  "Period",
-  "Slash",
-  "Space",
-  "Tab",
-  "Enter",
-  "Backspace",
-  "Delete",
-  "Insert",
-  "Home",
-  "End",
-  "PageUp",
-  "PageDown",
-  "ArrowUp",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowRight",
-  "CapsLock",
-  "PrintScreen",
-  "ScrollLock",
-  "Pause",
-  "NumpadAdd",
-  "NumpadSubtract",
-  "NumpadMultiply",
-  "NumpadDivide",
-  "NumpadDecimal",
-  "NumpadEnter",
-  "NumpadEqual",
-  "MediaPlayPause",
-  "MediaTrackNext",
-  "MediaTrackPrevious",
-  "MediaStop",
-  "AudioVolumeUp",
-  "AudioVolumeDown",
-  "AudioVolumeMute",
-]);
+const KEYS: Record<string, string> = {
+  // Punctuation, by the character (Shift+1 records as `Shift+1`, not `!`).
+  Backquote: "`",
+  Minus: "-",
+  Equal: "=",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  Semicolon: ";",
+  Quote: "'",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  // Editing and navigation.
+  Space: "Space",
+  Tab: "Tab",
+  Enter: "Enter",
+  NumpadEnter: "Enter",
+  Backspace: "Backspace",
+  Delete: "Delete",
+  Insert: "Insert",
+  Home: "Home",
+  End: "End",
+  PageUp: "PageUp",
+  PageDown: "PageDown",
+  ArrowUp: "Up",
+  ArrowDown: "Down",
+  ArrowLeft: "Left",
+  ArrowRight: "Right",
+  CapsLock: "CapsLock",
+  PrintScreen: "PrintScreen",
+  ScrollLock: "ScrollLock",
+  // Numeric keypad.
+  NumpadAdd: "NumAdd",
+  NumpadSubtract: "NumSub",
+  NumpadMultiply: "NumMult",
+  NumpadDivide: "NumDiv",
+  NumpadDecimal: "NumDec",
+  // Media and volume.
+  MediaPlayPause: "MediaPlayPause",
+  MediaTrackNext: "MediaNextTrack",
+  MediaTrackPrevious: "MediaPreviousTrack",
+  MediaStop: "MediaStop",
+  AudioVolumeUp: "VolumeUp",
+  AudioVolumeDown: "VolumeDown",
+  AudioVolumeMute: "VolumeMute",
+};
 
 /** Canonical modifier order for the accelerator string. */
 export function modifiersOf(e: KeyStroke): string[] {
@@ -106,9 +114,9 @@ export function modifiersOf(e: KeyStroke): string[] {
 function acceleratorKey(e: KeyStroke): string | null {
   if (/^Key[A-Z]$/.test(e.code) && /^[a-zA-Z]$/.test(e.key)) return e.key.toUpperCase();
   if (/^Digit[0-9]$/.test(e.code)) return e.code.slice(5);
-  if (/^Numpad[0-9]$/.test(e.code)) return e.code;
+  if (/^Numpad[0-9]$/.test(e.code)) return `Num${e.code.slice(6)}`;
   if (/^F(?:[1-9]|1[0-9]|2[0-4])$/.test(e.code)) return e.code;
-  return NAMED_KEYS.has(e.code) ? e.code : null;
+  return KEYS[e.code] ?? null;
 }
 
 export function captureAccelerator(e: KeyStroke): CaptureResult {
@@ -134,8 +142,13 @@ export function captureAccelerator(e: KeyStroke): CaptureResult {
   return { kind: "captured", held, accelerator: [...held, key].join("+") };
 }
 
-/** Display spellings for accelerator tokens; everything else is shown as-is. */
+/**
+ * Display spellings for accelerator tokens, in either spelling (mygo's and
+ * the Tauri one older settings.json files may still hold); everything else
+ * is shown as-is.
+ */
 const DISPLAY: Record<string, string> = {
+  // Modifiers.
   Control: "Ctrl",
   Ctrl: "Ctrl",
   CommandOrControl: "Ctrl",
@@ -149,17 +162,34 @@ const DISPLAY: Record<string, string> = {
   Cmd: "Win",
   Super: "Win",
   Meta: "Win",
+  // Punctuation.
+  "=": "=",
   Equal: "=",
+  "-": "-",
   Minus: "-",
+  ",": ",",
   Comma: ",",
+  ".": ".",
   Period: ".",
+  "/": "/",
   Slash: "/",
+  "`": "`",
   Backquote: "`",
+  "[": "[",
   BracketLeft: "[",
+  "]": "]",
   BracketRight: "]",
+  "\\": "\\",
   Backslash: "\\",
+  ";": ";",
   Semicolon: ";",
+  "'": "'",
   Quote: "'",
+  // Arrows.
+  Up: "↑",
+  Down: "↓",
+  Left: "←",
+  Right: "→",
   ArrowUp: "↑",
   ArrowDown: "↓",
   ArrowLeft: "←",
@@ -170,12 +200,24 @@ const DISPLAY: Record<string, string> = {
   Delete: "Del",
   Insert: "Ins",
   Escape: "Esc",
+  // Numeric keypad.
+  NumAdd: "Num +",
+  NumSub: "Num −",
+  NumMult: "Num *",
+  NumDiv: "Num /",
+  NumDec: "Num .",
   NumpadAdd: "Num +",
   NumpadSubtract: "Num −",
   NumpadMultiply: "Num *",
   NumpadDivide: "Num /",
   NumpadDecimal: "Num .",
   NumpadEnter: "Num Enter",
+  // Media and volume keys, the Tauri spellings shown as mygo writes them.
+  MediaTrackNext: "MediaNextTrack",
+  MediaTrackPrevious: "MediaPreviousTrack",
+  AudioVolumeUp: "VolumeUp",
+  AudioVolumeDown: "VolumeDown",
+  AudioVolumeMute: "VolumeMute",
 };
 
 const DISPLAY_LOWER = new Map(Object.entries(DISPLAY).map(([k, v]) => [k.toLowerCase(), v]));
@@ -192,6 +234,7 @@ export function hotkeyParts(value: string): string[] {
       if (/^Key[A-Z]$/.test(token)) return token.slice(3);
       if (/^Digit[0-9]$/.test(token)) return token.slice(5);
       if (/^Numpad[0-9]$/.test(token)) return `Num ${token.slice(6)}`;
+      if (/^Num[0-9]$/.test(token)) return `Num ${token.slice(3)}`;
       return token.length === 1 ? token.toUpperCase() : token;
     });
 }

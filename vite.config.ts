@@ -2,17 +2,17 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-// Tauri expects a fixed dev port; `host` must be localhost (not 0.0.0.0) on Windows.
-const host = process.env.TAURI_DEV_HOST;
-
+// The Go exe embeds dist/ (main.go: `//go:embed all:dist`) and mygo serves it
+// as the app's frontend. For live reload while working on the UI, run
+// `npm run dev` and a development build of the exe (one built without mygo's
+// production flag, see scripts/build-exe.mjs) with MYGO_DEV_URL pointing
+// here: the fixed port keeps that one URL.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
-  server: { port: 1420, strictPort: true, host: host || false, watch: { ignored: ["**/src-tauri/**", "**/core/**"] } },
-  envPrefix: ["VITE_", "TAURI_ENV_*"],
+  server: { port: 1420, strictPort: true },
   build: {
-    target: process.env.TAURI_ENV_PLATFORM === "windows" ? "chrome105" : "safari13",
-    minify: process.env.TAURI_ENV_DEBUG ? false : "oxc",
-    sourcemap: Boolean(process.env.TAURI_ENV_DEBUG),
+    // WebView2 is Evergreen Chromium; this is the floor the releases kept.
+    target: "chrome105",
   },
 });

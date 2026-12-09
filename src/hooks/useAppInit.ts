@@ -1,4 +1,4 @@
-import { listen } from "@tauri-apps/api/event";
+import { on } from "mygo-runtime";
 import { useEffect } from "react";
 import { toast } from "../components/Toaster";
 import { api } from "../lib/api";
@@ -11,13 +11,31 @@ import { useUpdate } from "../store/update";
 /** Event: the updater's state moved (payload: `UpdateView`). */
 const UPDATE_EVENT = "taskbud:update";
 
+/** Event: the quick-capture hotkey or the tray's item was used (no payload). */
+const CAPTURE_EVENT = "quick-capture";
+
+/**
+ * Subscribes to an event the Go side sends (internal/app/run.go, mygo.
+ * NewEvent) and returns what unsubscribes. Outside the app — the dev server
+ * in a browser — there is no runtime, so nothing can arrive and the
+ * unsubscribe does nothing.
+ */
+function listen<T>(name: string, handler: (payload: T) => void): () => void {
+  try {
+    return on<T>(name, handler);
+  } catch (e) {
+    console.warn(`${name} listener unavailable`, e);
+    return () => {};
+  }
+}
+
 /** Versions already announced this session, so a repeated check stays quiet. */
 const announced = new Set<string>();
 
 /**
  * Boots the app: loads tasks + settings, applies the theme, wires the OS-level
- * quick-capture hotkey (Rust emits `quick-capture`) and the updater's state
- * (Rust emits `taskbud:update`; a newer release becomes a toast).
+ * quick-capture hotkey (Go emits `quick-capture`) and the updater's state
+ * (Go emits `taskbud:update`; a newer release becomes a toast).
  */
 export function useAppInit(onLoadError?: (msg: string) => void) {
   const load = useTasks((s) => s.load);
@@ -46,21 +64,14 @@ export function useAppInit(onLoadError?: (msg: string) => void) {
         const view = useUpdate.getState().view;
         if (view) announce(view);
       });
-    const unlisten = listen("quick-capture", () => useUi.setState({ captureOpen: true })).catch((e) => {
-      console.warn("quick-capture listener unavailable", e);
-      return () => {};
-    });
-    const unlistenUpdate = listen<UpdateView>(UPDATE_EVENT, (event) => {
-      const view = event.payload;
+    const unlisten = listen(CAPTURE_EVENT, () => useUi.setState({ captureOpen: true }));
+    const unlistenUpdate = listen<UpdateView>(UPDATE_EVENT, (view) => {
       useUpdate.getState().setView(view);
       announce(view);
-    }).catch((e) => {
-      console.warn("update listener unavailable", e);
-      return () => {};
     });
     return () => {
-      void unlisten.then((f) => f());
-      void unlistenUpdate.then((f) => f());
+      unlisten();
+      unlistenUpdate();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setPrefs, setHotkey, load, onLoadError]);
