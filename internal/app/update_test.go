@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -85,10 +86,10 @@ type fakeUpdate struct {
 	u        *Updater
 	tag      string
 	fetchErr error
-	fetches  int
+	fetches  atomic.Int64
 	block    chan struct{} // makes fetchTag wait until closed, when not nil
 
-	spawns    int
+	spawns    atomic.Int64
 	spawnErr  error
 	waitErr   error
 	installer chan error // when not nil, wait reports what it receives from it
@@ -107,14 +108,14 @@ func newFakeUpdate(t *testing.T) *fakeUpdate {
 		f.views = append(f.views, v)
 	})
 	f.u.fetchTag = func() (string, error) {
-		f.fetches++
+		f.fetches.Add(1)
 		if f.block != nil {
 			<-f.block
 		}
 		return f.tag, f.fetchErr
 	}
 	f.u.spawn = func(string) (func() error, error) {
-		f.spawns++
+		f.spawns.Add(1)
 		if f.spawnErr != nil {
 			return nil, f.spawnErr
 		}
@@ -218,19 +219,20 @@ func TestUpdaterOneCheckAtATime(t *testing.T) {
 	f.block = make(chan struct{})
 	f.u.CheckInBackground()
 	f.u.CheckInBackground() // a rapid click: left alone
-	await(t, "the first check to start", func() bool { return f.fetches == 1 })
+	await(t, "the first check to start", func() bool { return f.fetches.Load() == 1 })
 	close(f.block)
-	await(t, "the check to finish", func() bool {
-		return f.fetches == 1 && f.u.State().Kind != update.Checking && f.u.State().Kind != update.Unknown
-	})
-	if f.fetches != 1 {
-		t.Fatalf("fetches = %d", f.fetches)
+	// Wait for the emitted view, not the state: Set stores the state before
+	// ViewOf reads update.Current, so the goroutine may still be running
+	// when the state alone says it finished.
+	await(t, "the check to finish", func() bool { return f.lastView().State == update.Failed })
+	if f.fetches.Load() != 1 {
+		t.Fatalf("fetches = %d", f.fetches.Load())
 	}
 	// Afterwards a retry is allowed.
 	f.fetchErr = errors.New("offline")
 	f.u.Check()
-	if f.u.State().Kind != update.Failed || f.fetches != 2 {
-		t.Fatalf("retry: %+v after %d fetches", f.u.State(), f.fetches)
+	if f.u.State().Kind != update.Failed || f.fetches.Load() != 2 {
+		t.Fatalf("retry: %+v after %d fetches", f.u.State(), f.fetches.Load())
 	}
 }
 
@@ -276,16 +278,16 @@ func TestUpdaterInstallFollowsTheStates(t *testing.T) {
 		t.Fatalf("state = %+v", f.u.State())
 	}
 	// A second click while it runs changes nothing.
-	if err := f.u.Install(); !errors.Is(err, update.ErrInstalling) || f.spawns != 2 {
-		t.Fatalf("double install: %v, spawns = %d", err, f.spawns)
+	if err := f.u.Install(); !errors.Is(err, update.ErrInstalling) || f.spawns.Load() != 2 {
+		t.Fatalf("double install: %v, spawns = %d", err, f.spawns.Load())
 	}
 	// Nor does a check.
 	f.u.Check()
-	if f.fetches != 1 {
-		t.Fatalf("a check ran during an install: %d fetches", f.fetches)
+	if f.fetches.Load() != 1 {
+		t.Fatalf("a check ran during an install: %d fetches", f.fetches.Load())
 	}
 	f.installer <- errors.New("exit status 1")
-	await(t, "the early exit to be recorded", func() bool { return f.u.State().Kind == update.InstallFailed })
+	await(t, "the early exit to be recorded", func() bool { return f.lastView().State == update.InstallFailed })
 	if f.u.State().Version != "0.11.0" {
 		t.Fatalf("state = %+v", f.u.State())
 	}
@@ -303,10 +305,10 @@ func TestUpdaterStartWaitsForTheAppToSettle(t *testing.T) {
 	StartupDelay = 30 * time.Millisecond
 	t.Cleanup(func() { StartupDelay = 3 * time.Second })
 	f.u.Start()
-	if f.fetches != 0 {
+	if f.fetches.Load() != 0 {
 		t.Fatal("the check must not run at once")
 	}
-	await(t, "the startup check", func() bool { return f.u.State().Kind != update.Unknown })
+	await(t, "the startup check", func() bool { return f.lastView().State == update.Failed })
 }
 
 func TestUpdaterWithoutALauncherOffWindows(t *testing.T) {

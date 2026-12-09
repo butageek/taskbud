@@ -387,6 +387,11 @@ func TestUpdateMethodsDriveTheUpdater(t *testing.T) {
 	f := &fakeUpdate{u: s.app.Updater}
 	f.tag, f.fetchErr = "v9.0.0", nil
 	f.u.fetchTag = func() (string, error) { return f.tag, f.fetchErr }
+	// The emitted views are the check goroutine's completion signal: Set
+	// stores the state before ViewOf reads update.Current, so awaiting the
+	// state alone leaves the goroutine racing the next test's write to it.
+	emitted := make(chan update.View, 8)
+	f.u.emit = func(v update.View) { emitted <- v }
 	ctx := context.Background()
 
 	if err := s.InstallUpdate(ctx); !errors.Is(err, update.ErrNoUpdate) {
@@ -398,7 +403,14 @@ func TestUpdateMethodsDriveTheUpdater(t *testing.T) {
 	if err := s.CheckForUpdates(ctx); err != nil {
 		t.Fatal(err)
 	}
-	await(t, "the check", func() bool { return s.app.Updater.State().Kind == update.Available })
+	await(t, "the check", func() bool {
+		select {
+		case v := <-emitted:
+			return v.State == update.Available
+		default:
+			return false
+		}
+	})
 	if view, _ := s.GetUpdateState(ctx); view.State != update.Available || view.Version == nil || *view.Version != "9.0.0" {
 		t.Fatalf("state = %+v", view)
 	}
