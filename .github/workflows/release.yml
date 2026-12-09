@@ -127,21 +127,20 @@ jobs:
         shell: bash
         run: |
           npm ci
-          go test ./...
           npm run check
           npm test
+          npm run build
+          go test ./...
           python -m unittest discover -s tools/tests
 
       # The release script, the same one CI cross-builds with: the UI from
-      # `npm run build`, the Windows resources from package.json's version,
-      # then `go build` cross-compiled without cgo, stripped, GUI subsystem,
-      # with mygo's identity linked in. The exe lands in release-out/
-      # (never dist/, which Vite owns and empties).
-      - name: Build Taskbud (scripts/build-exe.mjs — UI, resources, go build)
+      # `npm run build` above, the Windows resources from package.json's
+      # version, then `go build` cross-compiled without cgo, stripped, GUI
+      # subsystem, with mygo's identity linked in. The exe lands in
+      # release-out/ (never dist/, which Vite owns and empties).
+      - name: Build Taskbud (scripts/build-exe.mjs — resources, go build)
         shell: bash
-        run: |
-          npm run build
-          node scripts/build-exe.mjs --no-gates
+        run: node scripts/build-exe.mjs --no-gates
 
       # The three gates follow as steps of their own (the script would run
       # them too, given the chance): each is a named check on the run.
