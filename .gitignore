@@ -10,3 +10,6 @@ src-tauri/gen/schemas/
 .DS_Store
 __pycache__/
 release-out/
+
+# The Windows resource object scripts/build-exe.mjs generates before go build.
+*.syso

@@ -1,11 +1,14 @@
 // Generates Taskbud's icons with zero dependencies: a tiny anti-aliased shape
-// rasterizer + minimal PNG encoder. Two outputs, one scene:
-//   app-icon.png         1024x1024 — the source `tauri icon` derives every
-//                        platform size from (src-tauri/icons/); generated, ignored
+// rasterizer + minimal PNG and ICO encoders. Four outputs, one scene:
+//   app-icon.png         1024x1024 — the generated source; ignored
 //   public/app-icon.png   128x128  — the copy the UI loads as /app-icon.png
 //                        (sidebar logo, empty list); tracked, so a fresh
 //                        checkout has it
-// Run: `npm run icon`  (this script, then `tauri icon` for the platform sizes)
+//   icons/icon.ico                 — the .ico in the exe's resources (the
+//                        shortcut, taskbar and Explorer icon; see
+//                        scripts/winres.mjs); tracked
+//   icons/tray.png       32x32     — the system tray's icon; tracked
+// Run: `npm run icon`
 //
 // The mark: an outliner in two greens on transparency — a deep parent row and
 // two lighter children. No tile: the glyph is the brand. The composition is
@@ -113,12 +116,52 @@ function encodePng(size, raw) {
 }
 
 const out = (rel) => new URL(`../${rel}`, import.meta.url);
+const kb = (buffer) => `${(buffer.length / 1024).toFixed(1)} KB`;
+
+// ----------------------------------------------------------------- ICO encode
+// The sizes Windows asks an icon for, at the DPI settings it offers; the
+// same set `mygo build` embeds for its apps.
+export const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
+
+// A .ico of PNG payloads (Windows Vista and later): a directory with one
+// entry per image, then the images themselves. A 256-pixel dimension is
+// written as 0.
+export function encodeIco(pngs) {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(1, 2); // type: icon
+  header.writeUInt16LE(pngs.length, 4);
+  const entries = Buffer.alloc(16 * pngs.length);
+  let offset = header.length + entries.length;
+  pngs.forEach(([size, png], i) => {
+    const e = i * 16;
+    const dim = size >= 256 ? 0 : size;
+    entries[e] = dim;
+    entries[e + 1] = dim;
+    entries.writeUInt16LE(1, e + 4); // color planes
+    entries.writeUInt16LE(32, e + 6); // bits per pixel
+    entries.writeUInt32LE(png.length, e + 8);
+    entries.writeUInt32LE(offset, e + 12);
+    offset += png.length;
+  });
+  return Buffer.concat([header, entries, ...pngs.map(([, png]) => png)]);
+}
+
+// -------------------------------------------------------------------- write
 const source = encodePng(1024, render(1024));
 writeFileSync(out("app-icon.png"), source);
-console.log(`wrote app-icon.png (${(source.length / 1024).toFixed(1)} KB)`);
+console.log(`wrote app-icon.png (${kb(source)})`);
 
 // The in-app copy: the same scene rendered at 128px (16 samples per pixel).
 const ui = encodePng(128, render(128));
 mkdirSync(out("public/"), { recursive: true });
 writeFileSync(out("public/app-icon.png"), ui);
 console.log(`wrote public/app-icon.png (${ui.length} B)`);
+
+// The exe's icon, each size rendered from the scene rather than scaled down
+// from the 1024 source, and the tray's 32px image (the same render).
+mkdirSync(out("icons/"), { recursive: true });
+const images = new Map(ICO_SIZES.map((size) => [size, encodePng(size, render(size))]));
+writeFileSync(out("icons/icon.ico"), encodeIco([...images]));
+console.log(`wrote icons/icon.ico (${kb(encodeIco([...images]))}, ${ICO_SIZES.join("/")}px)`);
+writeFileSync(out("icons/tray.png"), images.get(32));
+console.log(`wrote icons/tray.png (${images.get(32).length} B)`);
