@@ -14,7 +14,6 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/butageek/taskbud/internal/hotkey"
-	"github.com/butageek/taskbud/internal/secret"
 	"github.com/butageek/taskbud/internal/update"
 )
 
@@ -241,20 +240,15 @@ func (s *shell) registerHotkey(accel string) {
 
 // secondLaunch is a later launch of the exe (Start menu, the installer): its
 // arguments were handed over. `--quit` is the installer's and uninstaller's
-// clean stop — the tray's own Quit, icon removed, no ghost left behind;
-// `--forget-keys` is the uninstaller's.
+// clean stop — the tray's own Quit, icon removed, no ghost left behind.
+// Anything else is a normal launch: show the window.
 func (s *shell) secondLaunch(args []string) {
 	Trace("second_launch args=%v", args)
-	forget, quit := slices.Contains(args, "--forget-keys"), slices.Contains(args, "--quit")
-	if forget {
-		secret.ForgetAll()
-	}
-	if quit {
+	if slices.Contains(args, "--quit") {
 		s.quit("--quit")
+		return
 	}
-	if !forget && !quit {
-		s.showMain()
-	}
+	s.showMain()
 }
 
 // quit is the one way the app exits on purpose: mygo's normal quit, which
@@ -302,9 +296,10 @@ func pageURL() string {
 
 // contentSecurityPolicy is the webview's, as the Tauri releases shipped it
 // (tauri.conf.json's security.csp) without Tauri's own schemes: the page runs
-// its own scripts and nothing else, and reaches no network — LLM calls go
-// through Go. It rides on the served documents as a header; the runtime mygo
-// injects is the host's, not the page's, and is not subject to it.
+// its own scripts and nothing else, and reaches no network — every backend
+// call goes through the Go service. It rides on the served documents as a
+// header; the runtime mygo injects is the host's, not the page's, and is not
+// subject to it.
 const contentSecurityPolicy = "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'"
 
 func withCSP(next http.Handler) http.Handler {

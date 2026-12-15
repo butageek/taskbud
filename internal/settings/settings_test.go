@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/butageek/taskbud/internal/llm"
 )
 
 func TestSettingsRoundTrip(t *testing.T) {
@@ -48,12 +46,6 @@ func TestSettingsFileShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `{
-  "llm": {
-    "provider": "openai",
-    "label": "OpenAI",
-    "baseUrl": "https://api.openai.com/v1",
-    "model": "gpt-4o-mini"
-  },
   "theme": "system",
   "hotkey": "Alt+Q",
   "closeToTray": true
@@ -62,8 +54,10 @@ func TestSettingsFileShape(t *testing.T) {
 		t.Fatalf("pretty JSON =\n%s\nwant\n%s", data, want)
 	}
 	// A file from an older release that lacks a field keeps that field's default.
+	// A file that still carries settings this build no longer has loads the
+	// same way: the unknown field is ignored and the rest survives.
 	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(path, []byte(`{"llm":{"provider":"anthropic","label":"Anthropic","baseUrl":"https://api.anthropic.com/v1","model":"claude-sonnet-4-5"},"theme":"light","hotkey":"Ctrl+Shift+Space","futureField":true}`), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(`{"unknownSettings":{"name":"example","value":"example"},"theme":"light","hotkey":"Ctrl+Shift+Space","futureField":true}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := Load(path)
@@ -72,9 +66,6 @@ func TestSettingsFileShape(t *testing.T) {
 	}
 	if loaded.Theme != "light" || loaded.Hotkey != "Ctrl+Shift+Space" || !loaded.CloseToTray {
 		t.Errorf("older file = %+v", loaded)
-	}
-	if loaded.LLM != (llm.Config{Provider: "anthropic", Label: "Anthropic", BaseURL: "https://api.anthropic.com/v1", Model: "claude-sonnet-4-5"}) {
-		t.Errorf("llm = %+v", loaded.LLM)
 	}
 	// A corrupt file is the default, never a startup failure.
 	for _, corrupt := range []string{`{`, `{"theme": 5}`, `[]`, `{"theme":"dark","theme":"light"}`, `nonsense`} {

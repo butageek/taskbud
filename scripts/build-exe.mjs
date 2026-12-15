@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { buildSyso, parseIco, versionStrings } from "./winres.mjs";
 
 // Names are contracts (AGENTS.md): the identifier decides where users' data
-// lives and what the credentials are named, the file name is what
+// lives, the file name is what
 // tools/install.ps1 and tools/package.py ship, the product name is what
 // Windows shows. They are mirrored in internal/app (Identifier) and tools/.
 const PRODUCT = { name: "Taskbud", exeName: "taskbud.exe", identifier: "dev.taskbud.app", companyName: "butageek" };

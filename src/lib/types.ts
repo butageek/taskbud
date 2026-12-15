@@ -102,25 +102,10 @@ export interface UpdateTaskResult {
   changed: Task[];
 }
 
-export interface LlmConfig {
-  /** "openai" = any OpenAI-compatible endpoint; "anthropic" = Messages API */
-  provider: string;
-  label: string;
-  baseUrl: string;
-  model: string;
-}
-
 export interface Settings {
-  llm: LlmConfig;
   theme: Theme;
   hotkey: string;
   closeToTray: boolean;
-}
-
-export interface ApiKeyStatus {
-  configured: boolean;
-  source: "keychain" | "env" | "none";
-  isLocal: boolean;
 }
 
 /** Where the in-app updater stands (`internal/update/update.go`). */

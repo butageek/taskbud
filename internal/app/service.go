@@ -3,20 +3,16 @@ package app
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/butageek/taskbud/internal/hotkey"
-	"github.com/butageek/taskbud/internal/llm"
 	"github.com/butageek/taskbud/internal/models"
-	"github.com/butageek/taskbud/internal/secret"
 	"github.com/butageek/taskbud/internal/settings"
 	"github.com/butageek/taskbud/internal/update"
 )
 
 // Service is the service the webview calls as `Api.*` — one method per entry
 // of src/lib/api.ts, in the order there. mygo runs every call on a goroutine
-// of its own, so the LLM calls, which block on HTTP, need no thread of their
-// own; a method's context ends when the calling page navigates away.
+// of its own; a method's context ends when the calling page navigates away.
 //
 // Only the methods meant for the page are exported: mygo exposes them all.
 type Service struct {
@@ -88,7 +84,6 @@ func (s *Service) GetSettings(_ context.Context) (settings.Settings, error) {
 // unregistered by a failed save: it is restored when the file cannot be
 // written.
 func (s *Service) SaveSettings(_ context.Context, in settings.Settings) (settings.Settings, error) {
-	in.LLM.Normalize()
 	if !settings.ValidTheme(in.Theme) {
 		in.Theme = "system"
 	}
@@ -136,97 +131,6 @@ func setHotkey(reg HotkeyRegister, prev, next string) error {
 		return &models.ValidationError{Msg: fmt.Sprintf("could not register shortcut %q: %v", next, err)}
 	}
 	return nil
-}
-
-// LlmPresets lists the providers the settings dialog offers.
-func (s *Service) LlmPresets(_ context.Context) ([]llm.Config, error) { return llm.Presets(), nil }
-
-// APIKeyStatus says whether a provider has a key, and where from.
-type APIKeyStatus struct {
-	Configured bool `json:"configured"`
-	// Source is `keychain`, `env` or `none`.
-	Source  string `json:"source"`
-	IsLocal bool   `json:"isLocal"`
-}
-
-// APIKeyStatus reports the key of a provider — the configured one unless
-// another is named — as the settings dialog shows it.
-func (s *Service) APIKeyStatus(_ context.Context, provider *string) (APIKeyStatus, error) {
-	saved := s.app.Settings()
-	source := secret.APIKeySource(s.provider(provider, saved.LLM.Provider))
-	return APIKeyStatus{Configured: source != secret.SourceNone, Source: source, IsLocal: saved.LLM.IsLocal()}, nil
-}
-
-// SetAPIKey saves a key for a provider — the configured one unless another
-// is named — in the OS credential store; a blank key removes it.
-func (s *Service) SetAPIKey(_ context.Context, key string, provider *string) error {
-	return secret.SetAPIKey(s.provider(provider, s.app.Settings().LLM.Provider), key)
-}
-
-// ClearAPIKey removes the saved key of a provider.
-func (s *Service) ClearAPIKey(_ context.Context, provider *string) error {
-	return secret.DeleteAPIKey(s.provider(provider, s.app.Settings().LLM.Provider))
-}
-
-// provider names the provider a request is about: the one it asks for, else
-// the configured one.
-func (s *Service) provider(asked *string, configured string) string {
-	if asked != nil {
-		if p := strings.TrimSpace(*asked); p != "" {
-			return p
-		}
-	}
-	return configured
-}
-
-// --------------------------------------------------------------------- ai
-
-// TestLlm is the connectivity check. Pass unsaved config and apiKey to test
-// from the settings dialog before saving; the answer is the model's.
-func (s *Service) TestLlm(ctx context.Context, config *llm.Config, apiKey *string) (string, error) {
-	client, err := s.llmClient(config, apiKey)
-	if err != nil {
-		return "", err
-	}
-	if client.Config().Model == "" {
-		return "", &models.ValidationError{Msg: "model is required"}
-	}
-	return client.Ping(ctx)
-}
-
-// ListModels returns the model ids the endpoint offers. Pass unsaved config
-// and apiKey to list them from the settings dialog before saving.
-func (s *Service) ListModels(ctx context.Context, config *llm.Config, apiKey *string) ([]string, error) {
-	client, err := s.llmClient(config, apiKey)
-	if err != nil {
-		return nil, err
-	}
-	return client.ListModels(ctx)
-}
-
-// llmClient builds the client for a settings-dialog request: the unsaved
-// config and key when given, else the saved ones; a local server gets no key.
-func (s *Service) llmClient(config *llm.Config, apiKey *string) (*llm.Client, error) {
-	cfg := s.app.Settings().LLM
-	if config != nil {
-		cfg = *config
-	}
-	// Normalise before deciding whether this is a loopback server, or a
-	// base URL with stray whitespace could forward a cloud key to localhost.
-	cfg.Normalize()
-	if cfg.BaseURL == "" {
-		return nil, &models.ValidationError{Msg: "base URL is required"}
-	}
-	var key string
-	switch {
-	case apiKey != nil && strings.TrimSpace(*apiKey) != "":
-		key = *apiKey
-	case cfg.IsLocal():
-		key = ""
-	default:
-		key = secret.GetAPIKey(cfg.Provider)
-	}
-	return llm.New(cfg, key), nil
 }
 
 // ---------------------------------------------------------------- updates

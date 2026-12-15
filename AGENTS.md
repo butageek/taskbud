@@ -9,8 +9,8 @@ work on the code: what to run, what the owner's workflow is, and which rules are
 Taskbud — a Windows desktop app for hierarchical todos (Go 1.27 + React 19 on
 [mygo](https://github.com/egoist/mygo), which shows the UI in WebView2): quick capture,
 list and board views over one tree. Phase one is Windows-only. The domain (`internal/`)
-and the UI (`src/`) are kept platform-independent on purpose; only the `_windows.go` files (the
-credential store, the installer) and the desktop glue in `internal/app/run.go` are Windows-bound.
+and the UI (`src/`) are kept platform-independent on purpose; only the `_windows.go` file (the
+installer) and the desktop glue in `internal/app/run.go` are Windows-bound.
 
 ## Development environment — read this first
 
@@ -39,7 +39,7 @@ Everything below runs in WSL. CI runs the same things — run them before pushin
 | `npm test` | TS unit tests (`node --test`, `src/**/*.test.ts`): ordering parity, NL parser, hotkey recorder |
 | `npm run build` | Typecheck + Vite bundle into `dist/`. **Run it first**: `main.go` embeds `dist/`, so the root Go package does not compile without it |
 | `go vet ./...` · `GOOS=windows GOARCH=amd64 go vet ./...` | Lint every package for Linux, and again for Windows, which compiles the Windows-only files |
-| `go test ./...` | Go unit tests: ordering, db/FTS5, models, LLM parsing, settings, secret, hotkey, update, the shell's service and updater |
+| `go test ./...` | Go unit tests: ordering, db/FTS5, models, settings, hotkey, update, the shell's service and updater |
 | `gofmt -l .` | Go formatting (must print nothing) |
 | `python3 -m unittest discover -s tools/tests` | Tests for the release gates (`tools/check_*.py`) |
 | `npm run icon` | Regenerate every icon from `scripts/make-icon.mjs`: `icons/icon.ico`, `icons/tray.png`, `public/app-icon.png` |
@@ -53,9 +53,9 @@ or the store.
 ## Where things live
 
 ```
-main.go        the exe: --quit / --forget-keys without a window, the single-instance handover, the embedded UI
+main.go        the exe: --quit without a window, the single-instance handover, the embedded UI
 internal/      the domain packages:
-               ordering, db (SQLite + FTS5), models (the tri-state patch), llm, settings, secret,
+               ordering, db (SQLite + FTS5), models (the tri-state patch), settings,
                update (the pure half), hotkey (accelerator syntax), app (the shell: the service the
                webview calls, window, tray, hotkey, updater + installer, trace)
 src/           React app: lib/ (ordering port, NL parser, api bridge, hotkey recorder), store/
@@ -92,19 +92,14 @@ tools/         install.ps1 / uninstall.ps1 (irm | iex, must stay self-contained)
   - the bundle identifier `dev.taskbud.app` decides where users' data lives
     (`%APPDATA%\dev.taskbud.app`) and where the webview keeps the UI's preferences
     (`%LOCALAPPDATA%\dev.taskbud.app\EBWebView`);
-  - the keychain entries: service `Taskbud`, user `taskbud:<provider>:api-key`, stored on Windows
-    as the generic credential `taskbud:<provider>:api-key.Taskbud` with a UTF-16LE blob
-    (`internal/secret/secret_windows.go`);
   - `taskbud-<version>-win64.zip` is what `tools/install.ps1` downloads;
   - the page origin `http://tauri.localhost`: WebView2 keys localStorage by origin, and the UI's
     preferences live there, which is why the UI is served from a scheme named `tauri`.
-- **Secrets.** API keys go to the OS credential store via `internal/secret` and never to the
-  webview, `settings.json`, logs, or the repository.
 - **Permissions.** The webview gets nothing by default. It can call exactly the exported methods
   of `internal/app.Service` — mygo exposes *every* exported method of the bound value, so add
   none to that type casually — and the served Content-Security-Policy (`internal/app/run.go`)
-  lets it run its own scripts and nothing else: no network (`connect-src 'self'`), which is why
-  every LLM call goes through Go.
+  lets it run its own scripts and nothing else: no network (`connect-src 'self'`), so
+  every backend call goes through Go.
 
 ## Updates
 

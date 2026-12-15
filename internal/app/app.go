@@ -11,9 +11,8 @@ import (
 )
 
 // Identifier is the bundle identifier of every Taskbud release. Names are
-// contracts: it decides where users' data lives (DataDir), the name of the
-// Windows credentials that hold their API keys (secret.Service goes with
-// it), and what the installer and updater rely on.
+// contracts: it decides where users' data lives (DataDir) and what the
+// installer and updater rely on.
 const Identifier = "dev.taskbud.app"
 
 // DataDir is where Taskbud keeps taskbud.db and settings.json:

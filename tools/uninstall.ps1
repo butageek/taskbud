@@ -17,9 +17,7 @@
 #
 # Your tasks stay: the database and settings live in %APPDATA%\dev.taskbud.app
 # and are kept by default, so an uninstall-then-install (or a downgrade) finds
-# everything where it was. -PurgeData deletes that folder too. An AI API key
-# saved from Settings lives in Windows Credential Manager; the uninstaller asks
-# the exe to forget it (`taskbud.exe --forget-keys`) before removing the exe.
+# everything where it was. -PurgeData deletes that folder too.
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
@@ -166,21 +164,6 @@ function Remove-InstallFiles([string]$dir) {
     Remove-IfEmpty $dir
 }
 
-# The API key Taskbud saved from its Settings page lives in Windows
-# Credential Manager, which only the app knows how to name - so ask it to
-# forget before the exe goes. Best effort: nothing saved, or an exe that
-# cannot start, is fine.
-function Remove-SavedApiKey([string]$ExePath) {
-    if (-not (Test-Path -LiteralPath $ExePath)) { return }
-    Write-Step 'Removing the saved AI API key (Windows Credential Manager)'
-    try {
-        # GUI-subsystem exe: the --forget-keys path clears the entries and exits
-        # without ever building a window; -Wait so the exe is gone before removal.
-        Start-Process -FilePath $ExePath -ArgumentList '--forget-keys' -Wait | Out-Null
-    }
-    catch { Write-Warning "could not ask Taskbud to forget its API key ($_); remove it from Credential Manager if you want it gone." }
-}
-
 # --------------------------------------------------------------- main ------
 $targetExe = Join-Path $InstallDir 'taskbud.exe'
 if (-not (Test-Path -LiteralPath $targetExe)) {
@@ -189,7 +172,6 @@ if (-not (Test-Path -LiteralPath $targetExe)) {
 }
 else {
     Stop-Taskbud -ExePath $targetExe
-    Remove-SavedApiKey -ExePath $targetExe
     Remove-StartMenuShortcut
     Remove-PathEntry $InstallDir
     Remove-InstallFiles $InstallDir
@@ -198,7 +180,7 @@ else {
 
 if ($PurgeData) {
     # dev.taskbud.app: the bundle identifier - holds taskbud.db (every task)
-    # and settings.json (provider, theme, hotkey). Deleted only on request.
+    # and settings.json (theme, hotkey). Deleted only on request.
     $dataDir = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'dev.taskbud.app'
     if (Test-Path -LiteralPath $dataDir) {
         Write-Step "Removing $dataDir"

@@ -1,5 +1,5 @@
 // Package settings holds the non-secret app settings, persisted as pretty JSON
-// in the app data directory. API keys never live here — see internal/secret.
+// in the app data directory.
 package settings
 
 import (
@@ -11,13 +11,10 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-
-	"github.com/butageek/taskbud/internal/llm"
 )
 
 // Settings is everything the user configured, minus secrets.
 type Settings struct {
-	LLM llm.Config `json:"llm"`
 	// Theme is `system`, `light` or `dark`.
 	Theme string `json:"theme"`
 	// Hotkey is the global quick-capture accelerator (mygo syntax, e.g. `Alt+Q`).
@@ -31,7 +28,7 @@ var Themes = []string{"system", "light", "dark"}
 
 // Default is a fresh install's settings.
 func Default() Settings {
-	return Settings{LLM: llm.DefaultConfig(), Theme: "system", Hotkey: "Alt+Q", CloseToTray: true}
+	return Settings{Theme: "system", Hotkey: "Alt+Q", CloseToTray: true}
 }
 
 // Load reads the settings at path. A missing file is the default; a corrupt

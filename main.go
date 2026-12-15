@@ -24,8 +24,6 @@ import (
 	"github.com/egoist/mygo/netproxy"
 
 	"github.com/butageek/taskbud/internal/app"
-	"github.com/butageek/taskbud/internal/llm"
-	"github.com/butageek/taskbud/internal/secret"
 	"github.com/butageek/taskbud/internal/update"
 )
 
@@ -41,14 +39,6 @@ func main() {
 	app.Trace("starting pid=%d args=%v", os.Getpid(), args)
 	update.Current = versionOf(mygo.App.Version())
 
-	// `taskbud.exe --forget-keys` (the uninstaller): clear the credential
-	// entries and exit without ever building a window — whether or not an
-	// instance is running, as the keys are this user's, not the instance's.
-	if slices.Contains(args, "--forget-keys") && !slices.Contains(args, "--quit") {
-		secret.ForgetAll()
-		return
-	}
-
 	// A second launch (Start menu, the installer) hands its arguments to the
 	// running instance and exits.
 	if !mygo.App.RequestSingleInstanceLock() {
@@ -57,9 +47,6 @@ func main() {
 	// `--quit` reached here: no instance was running. Exit at once, without
 	// opening the database, the tray or the window.
 	if slices.Contains(args, "--quit") {
-		if slices.Contains(args, "--forget-keys") {
-			secret.ForgetAll()
-		}
 		app.Trace("exit requested (--quit (no running instance))")
 		return
 	}
@@ -88,9 +75,8 @@ func start() error {
 	app.KeepWebView2Profile()
 
 	// The webview follows the system's proxy settings; so do the app's own
-	// requests (the LLM endpoints, the release feed).
+	// requests (the release feed).
 	transport := netproxy.Transport()
-	llm.DefaultTransport = transport
 	update.DefaultTransport = transport
 
 	updater := app.NewUpdater(func(view update.View) {

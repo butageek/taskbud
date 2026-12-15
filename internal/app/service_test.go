@@ -5,9 +5,6 @@ import (
 	"errors"
 	"io"
 	"log"
-	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,9 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/butageek/taskbud/internal/llm"
 	"github.com/butageek/taskbud/internal/models"
-	"github.com/butageek/taskbud/internal/secret"
 	"github.com/butageek/taskbud/internal/settings"
 	"github.com/butageek/taskbud/internal/update"
 )
@@ -29,22 +24,6 @@ func quiet(t *testing.T) {
 	old := log.Writer()
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(old) })
-}
-
-// withoutKeyEnv unsets the key variables for one test.
-func withoutKeyEnv(t *testing.T) {
-	t.Helper()
-	for _, name := range []string{"TASKBUD_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"} {
-		old, had := os.LookupEnv(name)
-		if err := os.Unsetenv(name); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if had {
-				_ = os.Setenv(name, old)
-			}
-		})
-	}
 }
 
 // fakeHotkeys records what the shell is asked to register.
@@ -82,7 +61,6 @@ func (f *fakeHotkeys) snapshot() (calls []string, current string) {
 func newTestApp(t *testing.T) (*App, *Service, *fakeHotkeys) {
 	t.Helper()
 	quiet(t)
-	withoutKeyEnv(t)
 	keys := &fakeHotkeys{fail: map[string]error{}}
 	a, err := Open(t.TempDir(), keys, NewUpdater(nil))
 	if err != nil {
@@ -115,7 +93,6 @@ func TestOpenKeepsTheDataDirectoryLayout(t *testing.T) {
 func TestSaveSettingsNormalizesAndPersists(t *testing.T) {
 	a, s, keys := newTestApp(t)
 	in := settings.Settings{
-		LLM:         llm.Config{Provider: "", Label: " Anthropic ", BaseURL: " https://api.anthropic.com/v1/ ", Model: " claude "},
 		Theme:       "Dark",
 		Hotkey:      "alt+q",
 		CloseToTray: false,
@@ -125,7 +102,6 @@ func TestSaveSettingsNormalizesAndPersists(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := settings.Settings{
-		LLM:         llm.Config{Provider: "openai", Label: "Anthropic", BaseURL: "https://api.anthropic.com/v1", Model: "claude"},
 		Theme:       "system",
 		Hotkey:      "Alt+Q",
 		CloseToTray: false,
@@ -217,133 +193,6 @@ func TestSaveSettingsKeepsTheWorkingHotkeyWhenAChangeFails(t *testing.T) {
 	}
 }
 
-func TestAPIKeyMethodsDefaultToTheConfiguredProvider(t *testing.T) {
-	_, s, _ := newTestApp(t)
-	status, err := s.APIKeyStatus(context.Background(), nil)
-	if err != nil || status != (APIKeyStatus{Configured: false, Source: secret.SourceNone, IsLocal: false}) {
-		t.Fatalf("status = %+v, %v", status, err)
-	}
-	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-env")
-	if status, _ := s.APIKeyStatus(context.Background(), ptr(" anthropic ")); status != (APIKeyStatus{Configured: true, Source: secret.SourceEnv, IsLocal: false}) {
-		t.Fatalf("anthropic status = %+v", status)
-	}
-	if status, _ := s.APIKeyStatus(context.Background(), ptr("  ")); status.Source != secret.SourceNone {
-		t.Fatalf("a blank provider means the configured one (openai): %+v", status)
-	}
-	t.Setenv("OPENAI_API_KEY", "sk-openai-env")
-	if status, _ := s.APIKeyStatus(context.Background(), nil); !status.Configured || status.Source != secret.SourceEnv {
-		t.Fatalf("openai status = %+v", status)
-	}
-
-	// The saved settings decide isLocal, not the provider asked for.
-	a := s.app
-	local := settings.Default()
-	local.LLM.BaseURL = "http://localhost:1234/v1"
-	if _, err := s.SaveSettings(context.Background(), local); err != nil {
-		t.Fatal(err)
-	}
-	if status, _ := s.APIKeyStatus(context.Background(), ptr("anthropic")); !status.IsLocal {
-		t.Fatalf("a local configured server is local: %+v", status)
-	}
-	_ = a
-
-	// Set and clear go to the credential store under the default provider; on
-	// this platform there may be none, which is an error naming the store.
-	err = s.SetAPIKey(context.Background(), "  sk-new  ", nil)
-	var storeErr secret.Error
-	if err != nil && !errors.As(err, &storeErr) {
-		t.Fatalf("SetAPIKey err = %v", err)
-	}
-	if err := s.SetAPIKey(context.Background(), "   ", nil); err != nil && !errors.As(err, &storeErr) {
-		t.Fatalf("a blank key clears: %v", err)
-	}
-	if err := s.ClearAPIKey(context.Background(), nil); err == nil {
-		// With a store, the key just cleared is gone.
-		if source := secret.APIKeySource("openai"); source == secret.SourceKeychain {
-			t.Fatal("the key should be gone")
-		}
-	}
-}
-
-func TestLlmClientsResolveKeysAndValidateInput(t *testing.T) {
-	_, s, _ := newTestApp(t)
-	ctx := context.Background()
-	var last *http.Request
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		last = r
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/v1/models" {
-			_, _ = w.Write([]byte(`{"data":[{"id":"m"}]}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"OK"}}]}`))
-	}))
-	defer srv.Close()
-	cfg := llm.DefaultConfig()
-	cfg.BaseURL = srv.URL + "/v1"
-	// A provider that is not on this machine, served by the same test
-	// server: the name decides whether a key is sent.
-	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
-	oldTransport := llm.DefaultTransport
-	llm.DefaultTransport = &http.Transport{
-		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:"+port)
-		},
-	}
-	t.Cleanup(func() { llm.DefaultTransport = oldTransport })
-	remote := cfg
-	remote.BaseURL = "http://llm.test/v1"
-
-	noURL := cfg
-	noURL.BaseURL = "  "
-	if _, err := s.TestLlm(ctx, &noURL, nil); err == nil || err.Error() != "base URL is required" {
-		t.Fatalf("no base URL: %v", err)
-	}
-	emptyModel := cfg
-	emptyModel.Model = " "
-	if _, err := s.TestLlm(ctx, &emptyModel, nil); err == nil || err.Error() != "model is required" {
-		t.Fatalf("no model: %v", err)
-	}
-	// ListModels needs no model.
-	if models, err := s.ListModels(ctx, &emptyModel, nil); err != nil || len(models) != 1 {
-		t.Fatalf("ListModels = %v, %v", models, err)
-	}
-	if last.URL.Path != "/v1/models" {
-		t.Fatalf("path = %s", last.URL.Path)
-	}
-
-	// A passed key wins; otherwise the saved one (none here); a blank pass
-	// counts as none.
-	out, err := s.TestLlm(ctx, &cfg, ptr(" sk-passed "))
-	if err != nil || out != "OK" {
-		t.Fatalf("TestLlm = %q, %v", out, err)
-	}
-	if last.Header.Get("Authorization") != "Bearer sk-passed" || last.URL.Path != "/v1/chat/completions" {
-		t.Fatalf("request = %v %s", last.Header, last.URL.Path)
-	}
-	if _, err := s.TestLlm(ctx, &cfg, ptr("   ")); err != nil || last.Header.Get("Authorization") != "" {
-		t.Fatalf("blank key: %v, auth %q", err, last.Header.Get("Authorization"))
-	}
-	// The environment stands in for a missing saved key.
-	t.Setenv("OPENAI_API_KEY", "sk-env")
-	if _, err := s.TestLlm(ctx, &remote, nil); err != nil || last.Header.Get("Authorization") != "Bearer sk-env" {
-		t.Fatalf("env key: %v, auth %q", err, last.Header.Get("Authorization"))
-	}
-	// A local server never sends a key — nor does whitespace around a
-	// loopback URL make a cloud key go to localhost... the reverse: a cloud
-	// URL with localhost in its query is not local.
-	local := cfg
-	local.BaseURL = "  " + srv.URL + "/v1  "
-	if _, err := s.TestLlm(ctx, &local, nil); err != nil || last.Header.Get("Authorization") != "" {
-		t.Fatalf("local server: %v, auth %q", err, last.Header.Get("Authorization"))
-	}
-	sneaky := remote
-	sneaky.BaseURL = "http://llm.test/v1?host=localhost"
-	if _, err := s.TestLlm(ctx, &sneaky, nil); err != nil || last.Header.Get("Authorization") != "Bearer sk-env" {
-		t.Fatalf("remote server: %v, auth %q", err, last.Header.Get("Authorization"))
-	}
-}
-
 func TestTaskMethodsAreTheStore(t *testing.T) {
 	_, s, _ := newTestApp(t)
 	ctx := context.Background()
@@ -378,9 +227,6 @@ func TestTaskMethodsAreTheStore(t *testing.T) {
 	removed, err := s.DeleteTask(ctx, created.Task.ID)
 	if err != nil || len(removed) != 1 {
 		t.Fatalf("DeleteTask = %v, %v", removed, err)
-	}
-	if presets, err := s.LlmPresets(ctx); err != nil || len(presets) != 4 {
-		t.Fatalf("LlmPresets = %v, %v", presets, err)
 	}
 }
 

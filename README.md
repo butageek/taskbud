@@ -19,9 +19,6 @@ views — both projections of one tree.
   completes the parent, and completing a parent completes its whole subtree. Fully completed task
   trees collect in a collapsible **Completed** section at the bottom of the List view; reopening any
   part of a tree keeps the rest beside it instead of splitting the family.
-- **AI provider settings** — preconfigure OpenAI, Anthropic, Ollama, LM Studio or any
-  OpenAI-compatible endpoint for upcoming AI features. Keys live in the OS keychain
-  (Windows Credential Manager), never in the webview.
 - **Board** — To do / In progress / Done columns with cross-column drag, subtask progress bars.
 - **Detail panel** — status, priority, due/start date, estimate, notes, subtasks, breadcrumbs.
 - **Search** — SQLite FTS5 (porter + unicode), prefix queries, `Ctrl+K` command palette.
@@ -35,25 +32,22 @@ views — both projections of one tree.
 | Layer | Choice |
 |---|---|
 | Shell | mygo (pure Go, no cgo) on WebView2 — tray, global hotkey, single instance, typed IPC; a ~17 MB exe (a 7 MB download) that needs no redistributable and ships no DLL |
-| Backend | Go 1.27: `modernc.org/sqlite` (pure-Go SQLite, WAL, FTS5), `net/http` for AI provider checks and the release feed, the Windows Credential Manager (`advapi32`) for the OS keychain |
+| Backend | Go 1.27: `modernc.org/sqlite` (pure-Go SQLite, WAL, FTS5), `net/http` for the release feed |
 | Frontend | React 19 + TypeScript (strict), Vite 8, Tailwind CSS v4, Radix primitives, dnd-kit, @tanstack/react-virtual, Zustand, date-fns, sonner, `mygo-runtime` |
-| Quality | `go test` (ordering / db / models / LLM / settings / secret / hotkey / update / shell), `go vet`, `gofmt`, `node --test` (ordering parity + NL parser + hotkey recorder), `tsc --noEmit`, Biome, `python3 -m unittest discover -s tools/tests` (the release gates) |
+| Quality | `go test` (ordering / db / models / settings / hotkey / update / shell), `go vet`, `gofmt`, `node --test` (ordering parity + NL parser + hotkey recorder), `tsc --noEmit`, Biome, `python3 -m unittest discover -s tools/tests` (the release gates) |
 
 ### Layout
 
 ```
-main.go               the exe: --quit / --forget-keys without ever opening a window, the single-instance
+main.go               the exe: --quit without ever opening a window, the single-instance
                       handover, and the UI itself (dist/, embedded with //go:embed)
 internal/app/         the shell: the service the webview calls (service.go), window, tray, hotkey,
                       updater and installer (update.go), tracing
   internal/ordering/  fractional ordering keys (LexoRank-style) + rebalancing
   internal/db/        SQLite schema, FTS5 triggers, CRUD, move/cycle checks, auto-rebalance
   internal/models/    Task, the inputs (the tri-state patch), the results
-  internal/llm/       OpenAI-compatible + Anthropic clients (provider config, model listing, connectivity check)
   internal/update/    update check: release-tag parsing, version compare, states (pure, unit-tested)
   internal/settings/  settings.json (non-secret)
-  internal/secret/    API keys in the OS credential store (Windows Credential Manager, keeping
-                      the exact credential format so saved keys survive upgrades)
   internal/hotkey/    accelerator syntax translation (what older settings.json files hold → mygo)
 scripts/make-icon.mjs the app icon drawn in code (an SDF scene, zero dependencies); `npm run icon`
                       renders it into icons/icon.ico, icons/tray.png and public/app-icon.png
@@ -107,7 +101,7 @@ something goes wrong.
 irm https://raw.githubusercontent.com/butageek/taskbud/main/tools/uninstall.ps1 | iex
 ```
 
-Keeps your tasks (the database and settings in `%APPDATA%\dev.taskbud.app`) so an uninstall-then-install — or a downgrade — finds everything where it was; run the script as a file with `-PurgeData` to delete them too. An API key saved from Settings lives in Windows Credential Manager and is removed by the uninstaller.
+Keeps your tasks (the database and settings in `%APPDATA%\dev.taskbud.app`) so an uninstall-then-install — or a downgrade — finds everything where it was; run the script as a file with `-PurgeData` to delete them too.
 
 Installed with `-InstallDir`? Pass the same `-InstallDir` to the uninstaller; it only acts on a folder that holds `taskbud.exe`.
 
@@ -141,21 +135,11 @@ Working on the code with an AI agent? [`AGENTS.md`](AGENTS.md) has the commands,
 
 Push an annotated `vX.Y.Z` tag whose version matches `package.json` — the one source of the version. [`release.yml`](.github/workflows/release.yml) builds on `windows-latest` with [`scripts/build-exe.mjs`](scripts/build-exe.mjs) (pure Go, no cgo), then verifies the artefact rather than the green check: it refuses an exe that does not embed every file of `dist/` ([`tools/check_embedded.py`](tools/check_embedded.py)), that lacks the icon or the tag's version ([`tools/check_winres.py`](tools/check_winres.py)) or that imports a non-system DLL ([`tools/check_dll_imports.py`](tools/check_dll_imports.py)), and publishes `taskbud-<version>-win64.zip` + `SHA256SUMS.txt` — the two files the one-liner above fetches. CI ([`ci.yml`](.github/workflows/ci.yml)) builds and tests the UI and every Go package on Ubuntu (ending in a cross-build through the same script and the same gates), and runs the tests, the build and the gates natively on Windows, where it also parses the PowerShell scripts.
 
-### AI provider
-
-**Settings → AI provider** stores a provider for upcoming AI features. Pick a preset (OpenAI,
-Anthropic, Ollama, LM Studio), then **Browse** to list the models the endpoint offers — paste a key
-first for hosted providers, or type a model id by hand. **Test** checks the connection, **Save**
-keeps it.
-For local models no key is required; `ollama serve` or LM Studio's local server must be running.
-`TASKBUD_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` work as environment-variable fallbacks.
-
 ### Data
 
 `%APPDATA%\dev.taskbud.app\taskbud.db` (SQLite, WAL) and `settings.json`; the window's last
 position lives beside them. The webview keeps the UI's own preferences (the view, the filter,
-collapsed rows, the theme) in `%LOCALAPPDATA%\dev.taskbud.app\EBWebView`. API keys live in
-Windows Credential Manager under the service `Taskbud` (`taskbud.exe --forget-keys` removes them).
+collapsed rows, the theme) in `%LOCALAPPDATA%\dev.taskbud.app\EBWebView`.
 
 ## Keyboard shortcuts
 
@@ -178,4 +162,4 @@ Windows Credential Manager under the service `Taskbud` (`taskbud.exe --forget-ke
 
 - Undo/redo stack across all mutations · recurring tasks · tags & saved filters
 - Milestones · critical path
-- Sync (CRDT or server) · macOS/Linux builds (mygo runs on both and the UI has no Windows-only code; the shell — keychain, installer, hotkeys — is Windows-only today)
+- Sync (CRDT or server) · macOS/Linux builds (mygo runs on both and the UI has no Windows-only code; the shell — installer, hotkeys — is Windows-only today)

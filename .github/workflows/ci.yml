@@ -3,7 +3,7 @@
 #
 #   go            Ubuntu: the UI (type-check, unit tests, bundle, lint), then
 #                 Go — formatting, vet for Linux and for Windows (the
-#                 Windows-only files: the credential store, the installer),
+#                 Windows-only files: the installer),
 #                 and the unit tests of every package, the domain ones on
 #                 Linux with the pure-Go SQLite and FTS5. It ends with a
 #                 cross-build through scripts/build-exe.mjs — the script the
@@ -11,9 +11,8 @@
 #                 compile check at most, as a Windows exe proves nothing on
 #                 Linux, but a broken gate fails here first.
 #   app-windows   windows-latest: the unit tests on the platform the app
-#                 ships on — the Credential Manager backend round-trips a real
-#                 credential there — and the exe built natively through the
-#                 same script and gates as the release.
+#                 ships on, and the exe built natively through the same
+#                 script and gates as the release.
 #
 # The UI is built before anything compiles Go: main.go embeds dist/
 # (`//go:embed all:dist`), so the root package does not compile without it.
@@ -69,7 +68,7 @@ jobs:
           go vet ./...
           GOOS=windows GOARCH=amd64 go vet ./...
 
-      - name: "Unit tests (ordering, db/FTS5, models, LLM, settings, secret, hotkey, update, shell)"
+      - name: "Unit tests (ordering, db/FTS5, models, settings, hotkey, update, shell)"
         run: go test ./...
 
       # The release gates (tools/*.py) have no exe to run on until a build;
@@ -111,9 +110,7 @@ jobs:
           npm ci
           npm run build
 
-      # On the platform it ships on: internal/secret's Windows Credential
-      # Manager backend writes and reads back a real credential in the
-      # established `<user>.<service>` UTF-16LE format.
+      # On the platform it ships on.
       - name: Unit tests
         run: go test ./...
 
