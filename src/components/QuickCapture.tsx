@@ -2,10 +2,9 @@ import * as RadixDialog from "@radix-ui/react-dialog";
 import { CornerDownLeft, Inbox, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { formatDue } from "../lib/dates";
-import { parseQuickText } from "../lib/nl";
-import { PRIORITY_LABEL, type Priority } from "../lib/types";
+import { parseQuickText, quickCaptureInput } from "../lib/nl";
+import { PRIORITY_LABEL } from "../lib/types";
 import { revealTask } from "../store/navigation";
-import { useTask } from "../store/selectors";
 import { useTasks } from "../store/tasks";
 import { useUi } from "../store/ui";
 import { AnimatedCount } from "./AnimatedCount";
@@ -13,46 +12,30 @@ import { PriorityFlag } from "./StatusIcon";
 import { toast } from "./Toaster";
 import { Dialog, DialogContent } from "./ui/dialog";
 import { Kbd } from "./ui/kbd";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
-
-const NONE = "__none__";
-
 export function QuickCapture() {
   const open = useUi((s) => s.captureOpen);
   const setOpen = (v: boolean) => useUi.setState({ captureOpen: v });
   const hotkey = useUi((s) => s.hotkey);
-  const selectedId = useUi((s) => s.selectedId);
-  const selected = useTask(selectedId);
-  const selectedParent = useTask(selected?.parentId);
   const create = useTasks((s) => s.create);
 
   const [text, setText] = useState("");
-  const [parentChoice, setParentChoice] = useState<string>(NONE);
   const [added, setAdded] = useState(0);
   const [busy, setBusy] = useState(false);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-evaluate only when the dialog opens
   useEffect(() => {
     if (!open) return;
     setText("");
     setAdded(0);
-    setParentChoice(selected && selected.status !== "done" ? selected.id : NONE);
   }, [open]);
 
   const parsed = useMemo(() => parseQuickText(text), [text]);
-  const parentId = parentChoice === NONE ? null : parentChoice;
   const canAdd = parsed.title.trim().length > 0 && !busy;
 
   const submit = async () => {
     if (!canAdd) return;
     setBusy(true);
     try {
-      const t = await create({
-        parentId,
-        title: parsed.title.trim(),
-        dueDate: parsed.dueDate,
-        priority: (parsed.priority ?? 0) as Priority,
-      });
+      const t = await create(quickCaptureInput(parsed));
       setAdded((n) => n + 1);
       setText("");
       toast("Added", {
@@ -124,25 +107,7 @@ export function QuickCapture() {
               ) : null}
               <span className="inline-flex items-center gap-1.5 rounded-md bg-muted-bg px-2 py-1 animate-chip-in">
                 <Inbox className="size-3" />
-                <Select value={parentChoice} onValueChange={setParentChoice}>
-                  <SelectTrigger
-                    size="sm"
-                    className="h-auto w-auto gap-1 border-0 bg-transparent px-0 py-0 text-[12px] text-ink-2 focus-visible:ring-0"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE}>Top level</SelectItem>
-                    {selected ? (
-                      <SelectItem value={selected.id}>Under: {selected.title.slice(0, 40)}</SelectItem>
-                    ) : null}
-                    {selectedParent ? (
-                      <SelectItem value={selectedParent.id}>
-                        Under: {selectedParent.title.slice(0, 40)}
-                      </SelectItem>
-                    ) : null}
-                  </SelectContent>
-                </Select>
+                Top level
               </span>
             </>
           ) : (

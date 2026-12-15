@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseQuickText } from "./nl.ts";
+import { parseQuickText, quickCaptureInput } from "./nl.ts";
 
 // 2026-08-05 is a Wednesday.
 const now = new Date(2026, 7, 5);
@@ -34,6 +34,21 @@ test("extracts relative dates", () => {
   // Invalid calendar dates must not roll over into the next month.
   assert.equal(parseQuickText("Pay feb 30", now).dueDate, null);
   assert.equal(parseQuickText("Pay 2026-02-31", now).dueDate, null);
+});
+
+test("quick capture input is always top-level, keeping parsed date and priority", () => {
+  assert.deepEqual(quickCaptureInput(parseQuickText("Call the bank tomorrow !high", now)), {
+    parentId: null,
+    title: "Call the bank",
+    dueDate: "2026-08-06",
+    priority: 3,
+  });
+  assert.deepEqual(quickCaptureInput(parseQuickText("Just a task", now)), {
+    parentId: null,
+    title: "Just a task",
+    dueDate: null,
+    priority: 0,
+  });
 });
 
 test("strips matched tokens from title and keeps words intact", () => {

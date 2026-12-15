@@ -1,6 +1,6 @@
 import { addDays, addWeeks, differenceInCalendarDays, format, parse, startOfDay } from "date-fns";
 import { today } from "./dates.ts";
-import type { Priority } from "./types";
+import type { CreateTaskInput, Priority } from "./types";
 
 export interface ParsedQuick {
   title: string;
@@ -83,6 +83,20 @@ function parseMonthDate(text: string, now: Date): Date | null {
     year ? Number(year) : now.getFullYear(),
     now,
   );
+}
+
+/**
+ * The task quick capture creates from a parse: always top-level, whatever
+ * is selected in the app. Deliberate subtask actions elsewhere (the detail
+ * panel, Shift+Enter in the list) set their own parent.
+ */
+export function quickCaptureInput(parsed: ParsedQuick): CreateTaskInput {
+  return {
+    parentId: null,
+    title: parsed.title.trim(),
+    dueDate: parsed.dueDate,
+    priority: (parsed.priority ?? 0) as Priority,
+  };
 }
 
 /**
