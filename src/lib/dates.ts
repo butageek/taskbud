@@ -4,14 +4,12 @@ import {
   addWeeks,
   differenceInCalendarDays,
   format,
-  isAfter,
   isBefore,
   isSameDay,
   isSameMonth,
   isToday,
   parseISO,
   startOfMonth,
-  startOfWeek,
 } from "date-fns";
 
 export const ISO = "yyyy-MM-dd";
@@ -93,51 +91,6 @@ export function formatTimestamp(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return isToday(d) ? `Today ${format(d, "HH:mm")}` : format(d, "d MMM yyyy, HH:mm");
-}
-
-// ------------------------------------------------------------------ timeline
-
-export interface DayCell {
-  date: Date;
-  iso: string;
-}
-
-export function daysInRange(start: Date, end: Date): DayCell[] {
-  const out: DayCell[] = [];
-  for (let d = start; !isAfter(d, end); d = addDays(d, 1)) out.push({ date: d, iso: toISO(d) });
-  return out;
-}
-
-export function startOfBand(d: Date): Date {
-  return startOfWeek(d, { weekStartsOn: 1 });
-}
-
-export function monthBands(days: DayCell[]): { label: string; start: number; span: number }[] {
-  const bands: { label: string; start: number; span: number }[] = [];
-  let lastKey = "";
-  days.forEach((c, i) => {
-    const key = format(c.date, "yyyy-MM");
-    const last = bands[bands.length - 1];
-    if (last && lastKey === key) last.span += 1;
-    else {
-      lastKey = key;
-      bands.push({ label: format(c.date, "MMM yyyy"), start: i, span: 1 });
-    }
-  });
-  return bands;
-}
-
-export function isWeekend(d: Date): boolean {
-  const w = d.getDay();
-  return w === 0 || w === 6;
-}
-
-/** Inclusive day offset between two ISO dates (b - a). */
-export function dayDiff(a: string, b: string): number {
-  const da = fromISO(a);
-  const db = fromISO(b);
-  if (!da || !db) return 0;
-  return differenceInCalendarDays(db, da);
 }
 
 export { format, isSameDay, isSameMonth, startOfMonth };

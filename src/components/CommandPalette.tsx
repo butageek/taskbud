@@ -1,6 +1,5 @@
 import * as RadixDialog from "@radix-ui/react-dialog";
 import {
-  CalendarRange,
   CheckCircle2,
   CornerDownLeft,
   Inbox,
@@ -35,7 +34,6 @@ interface Command {
 const VIEW_ICON: Record<ViewId, ReactNode> = {
   list: <LayoutList className="size-4" />,
   board: <KanbanSquare className="size-4" />,
-  timeline: <CalendarRange className="size-4" />,
 };
 
 export function CommandPalette() {
@@ -79,13 +77,6 @@ export function CommandPalette() {
         icon: VIEW_ICON.board,
         hint: "Ctrl+2",
         run: () => setPrefs({ view: "board" }),
-      },
-      {
-        id: "view-timeline",
-        label: "Switch to Timeline view",
-        icon: VIEW_ICON.timeline,
-        hint: "Ctrl+3",
-        run: () => setPrefs({ view: "timeline" }),
       },
       {
         id: "toggle-completed",

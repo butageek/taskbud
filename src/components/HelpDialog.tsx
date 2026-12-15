@@ -10,7 +10,6 @@ const SHORTCUTS: { keys: string[]; label: string; group: string }[] = [
   { group: "Anywhere", keys: ["Ctrl", "N"], label: "Quick capture" },
   { group: "Anywhere", keys: ["Ctrl", "1"], label: "List view" },
   { group: "Anywhere", keys: ["Ctrl", "2"], label: "Board view" },
-  { group: "Anywhere", keys: ["Ctrl", "3"], label: "Timeline view" },
   { group: "Anywhere", keys: ["Ctrl", "B"], label: "Toggle sidebar" },
   { group: "Anywhere", keys: ["Ctrl", ","], label: "Settings" },
   { group: "Anywhere", keys: ["Ctrl", "/"], label: "This help" },
@@ -28,7 +27,6 @@ const SHORTCUTS: { keys: string[]; label: string; group: string }[] = [
   { group: "Editing", keys: ["Enter"], label: "Save and add the next task" },
   { group: "Editing", keys: ["Shift", "Enter"], label: "Line break inside a title" },
   { group: "Editing", keys: ["Esc"], label: "Stop editing" },
-  { group: "Timeline", keys: ["drag"], label: "Move a bar; drag its ends to resize" },
 ];
 
 export function HelpDialog() {

@@ -13,7 +13,6 @@ import { ListView } from "./views/ListView";
 
 // Heavier surfaces are split out so the list view ships in the first chunk.
 const KanbanView = lazy(() => import("./views/KanbanView").then((m) => ({ default: m.KanbanView })));
-const TimelineView = lazy(() => import("./views/TimelineView").then((m) => ({ default: m.TimelineView })));
 const SettingsDialog = lazy(() =>
   import("./components/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
 );
@@ -88,9 +87,9 @@ export function App() {
       if (matchShortcut(e, "n", { ctrl: true })) {
         e.preventDefault();
         setCapture(true);
-      } else if (e.ctrlKey && !e.shiftKey && !e.altKey && ["1", "2", "3"].includes(e.key)) {
+      } else if (e.ctrlKey && !e.shiftKey && !e.altKey && ["1", "2"].includes(e.key)) {
         e.preventDefault();
-        setPrefs({ view: (["list", "board", "timeline"] as const)[Number(e.key) - 1] as ViewId });
+        setPrefs({ view: (["list", "board"] as const)[Number(e.key) - 1] as ViewId });
       } else if (matchShortcut(e, "b", { ctrl: true })) {
         e.preventDefault();
         setPrefs({ sidebarCollapsed: !useUi.getState().sidebarCollapsed });
@@ -127,7 +126,6 @@ export function App() {
                 <Suspense fallback={null}>
                   {view === "list" ? <ListView /> : null}
                   {view === "board" ? <KanbanView /> : null}
-                  {view === "timeline" ? <TimelineView /> : null}
                 </Suspense>
               </div>
             ) : null}

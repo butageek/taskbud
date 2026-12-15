@@ -1,9 +1,8 @@
 export type Status = "todo" | "inProgress" | "done";
 export type Priority = 0 | 1 | 2 | 3;
-export type ViewId = "list" | "board" | "timeline";
+export type ViewId = "list" | "board";
 export type FilterId = "all" | "today" | "upcoming" | "inProgress" | "completed" | "noDate";
 export type Theme = "system" | "light" | "dark";
-export type GanttZoom = "day" | "week" | "month";
 
 export const STATUSES: readonly Status[] = ["todo", "inProgress", "done"] as const;
 export const PRIORITIES: readonly Priority[] = [0, 1, 2, 3] as const;
@@ -33,7 +32,6 @@ export const FILTER_LABEL: Record<FilterId, string> = {
 export const VIEW_LABEL: Record<ViewId, string> = {
   list: "List",
   board: "Board",
-  timeline: "Timeline",
 };
 
 export interface Task {
@@ -151,7 +149,7 @@ export interface UpdateView {
   install: UpdateAction | null;
 }
 
-/** Flattened row used by the List and Timeline views. */
+/** Flattened row used by the List view. */
 export interface TreeRow {
   task: Task;
   depth: number;

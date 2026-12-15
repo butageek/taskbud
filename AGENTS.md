@@ -8,7 +8,7 @@ work on the code: what to run, what the owner's workflow is, and which rules are
 
 Taskbud — a Windows desktop app for hierarchical todos (Go 1.27 + React 19 on
 [mygo](https://github.com/egoist/mygo), which shows the UI in WebView2): quick capture,
-list / board / timeline views over one tree. Phase one is Windows-only. The domain (`internal/`)
+list and board views over one tree. Phase one is Windows-only. The domain (`internal/`)
 and the UI (`src/`) are kept platform-independent on purpose; only the `_windows.go` files (the
 credential store, the installer) and the desktop glue in `internal/app/run.go` are Windows-bound.
 
@@ -46,7 +46,7 @@ Everything below runs in WSL. CI runs the same things — run them before pushin
 | `npm run build:exe` | After `npm run build`: `scripts/build-exe.mjs` writes the Windows resources and cross-compiles `release-out/taskbud.exe`, the release way |
 | `npm run dev` | The UI in a browser, for layout work (no Go behind it there; calls fail softly) |
 
-README → *Layout*, *Ordering keys* and *One source of truth, three projections* describe the
+README → *Layout*, *Ordering keys* and *One source of truth, two projections* describe the
 architecture; read those before changing `internal/ordering`, `internal/db`, `src/lib/ordering.ts`
 or the store.
 

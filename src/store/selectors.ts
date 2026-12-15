@@ -113,7 +113,7 @@ export function useChildProgress(id: string | null | undefined): { done: number;
   return { done, total: kids.length };
 }
 
-/** Flattened visible rows for the list/timeline views (respects filter + collapsed). */
+/** Flattened visible rows for the list view (respects filter + collapsed). */
 export function useVisibleRows(): TreeRow[] {
   const byId = useTasks((s) => s.byId);
   const children = useTasks((s) => s.children);

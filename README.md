@@ -1,11 +1,11 @@
 # <img src="public/app-icon.png" width="40" height="40" alt=""> Taskbud
 
 Fast, keyboard-first hierarchical todo app for Windows (Go + React 19, on [mygo](https://github.com/egoist/mygo) and WebView2).
-Capture a thought in a hotkey and work with it in **List**, **Board** (kanban) or **Timeline**
-(Gantt) views — all projections of one tree.
+Capture a thought in a hotkey and work with it in **List** and **Board** (kanban)
+views — both projections of one tree.
 
-> UI inspiration: Notion's calm inline-editing list and Asana's status circles,
-> detail panel and board/timeline. Brand: emerald. The icon is the outliner itself —
+> UI inspiration: Notion's calm inline-editing list and Asana's status circles
+> and detail panel. Brand: emerald. The icon is the outliner itself —
 > a task row with two rows nested under it — drawn in code by `scripts/make-icon.mjs`.
 
 ## Features (MVP)
@@ -23,8 +23,6 @@ Capture a thought in a hotkey and work with it in **List**, **Board** (kanban) o
   OpenAI-compatible endpoint for upcoming AI features. Keys live in the OS keychain
   (Windows Credential Manager), never in the webview.
 - **Board** — To do / In progress / Done columns with cross-column drag, subtask progress bars.
-- **Timeline** — day/week/month zoom, today marker, summary bars aggregated from subtasks,
-  drag a bar to move it or drag its ends to resize.
 - **Detail panel** — status, priority, due/start date, estimate, notes, subtasks, breadcrumbs.
 - **Search** — SQLite FTS5 (porter + unicode), prefix queries, `Ctrl+K` command palette.
 - **Updates** — checks GitHub Releases after launch; *Install update* runs the official installer
@@ -70,11 +68,11 @@ src/                  React app
   lib/nl.ts           natural-language parser for quick capture
   store/tasks.ts      normalized store (byId + children) with optimistic create/update/delete/move
   store/selectors.ts  visible rows (filter + collapsed), board tasks, subtree progress
-  views/              ListView (virtualized tree + DnD), KanbanView, TimelineView
+  views/              ListView (virtualized tree + DnD), KanbanView
   components/         DetailPanel, CommandPalette, QuickCapture, SettingsDialog…
 ```
 
-**One source of truth, three projections.** Tasks live in a normalized Zustand store;
+**One source of truth, two projections.** Tasks live in a normalized Zustand store;
 every mutation is applied optimistically, sent over mygo's typed IPC, and reconciled with the
 canonical row Go returns (including any rebalanced `orderKey`s).
 
@@ -166,7 +164,7 @@ Windows Credential Manager under the service `Taskbud` (`taskbud.exe --forget-ke
 | Anywhere | `Alt+Q` | Quick capture (global, configurable in Settings) |
 | Anywhere | `Ctrl+N` | Quick capture (inside the app) |
 | Anywhere | `Ctrl+K` | Search & command palette |
-| Anywhere | `Ctrl+1/2/3` | List / Board / Timeline |
+| Anywhere | `Ctrl+1/2` | List / Board |
 | Anywhere | `Ctrl+B` · `Ctrl+,` · `Ctrl+/` | Sidebar · Settings · Help |
 | List | `↑ ↓` | Move between tasks |
 | List | `Enter` · `Shift+Enter` | New task below · new subtask |
@@ -175,10 +173,9 @@ Windows Credential Manager under the service `Taskbud` (`taskbud.exe --forget-ke
 | List | `Space` · `Shift+click` | Toggle done · cycle status |
 | List | `A–Z` · `Backspace` | Rename · delete |
 | Editing | `Enter` · `Shift+Enter` · `Esc` | Save + next · line break · stop |
-| Timeline | drag bar / ends | Move · resize |
 
 ## Roadmap
 
 - Undo/redo stack across all mutations · recurring tasks · tags & saved filters
-- Drag-to-schedule on the timeline · milestones · critical path
+- Milestones · critical path
 - Sync (CRDT or server) · macOS/Linux builds (mygo runs on both and the UI has no Windows-only code; the shell — keychain, installer, hotkeys — is Windows-only today)

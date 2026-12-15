@@ -1,4 +1,4 @@
-import { CalendarRange, KanbanSquare, LayoutList, Search, Settings, SlidersHorizontal } from "lucide-react";
+import { KanbanSquare, LayoutList, Search, Settings, SlidersHorizontal } from "lucide-react";
 import { useMemo } from "react";
 import { VIEW_LABEL, type ViewId } from "../lib/types";
 import { useUi } from "../store/ui";
@@ -18,7 +18,6 @@ import { Tooltip } from "./ui/tooltip";
 const VIEWS: { id: ViewId; icon: typeof LayoutList; shortcut: string }[] = [
   { id: "list", icon: LayoutList, shortcut: "Ctrl+1" },
   { id: "board", icon: KanbanSquare, shortcut: "Ctrl+2" },
-  { id: "timeline", icon: CalendarRange, shortcut: "Ctrl+3" },
 ];
 
 export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {

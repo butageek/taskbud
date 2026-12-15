@@ -1,11 +1,10 @@
 import { create } from "zustand";
-import type { FilterId, GanttZoom, Theme, ViewId } from "../lib/types";
+import type { FilterId, Theme, ViewId } from "../lib/types";
 
 export interface UiPrefs {
   view: ViewId;
   filter: FilterId;
   showCompleted: boolean;
-  ganttZoom: GanttZoom;
   collapsed: Record<string, boolean>;
   theme: Theme;
   sidebarCollapsed: boolean;
@@ -18,19 +17,36 @@ const DEFAULT_PREFS: UiPrefs = {
   view: "list",
   filter: "all",
   showCompleted: true,
-  ganttZoom: "week",
   collapsed: {},
   theme: "system",
   sidebarCollapsed: false,
   showSubtasksOnBoard: false,
 };
 
+/**
+ * Saved preferences as this build understands them. Records written by
+ * older builds may name a view that no longer exists (or fields that are
+ * gone): anything but "board" falls back to the list, every other saved
+ * preference carries over, and unknown fields are dropped. The storage key
+ * is unchanged, so the record above is still the one read at startup.
+ */
+export function normalizePrefs(parsed: Partial<UiPrefs>): UiPrefs {
+  return {
+    view: parsed.view === "board" ? "board" : "list",
+    filter: parsed.filter ?? DEFAULT_PREFS.filter,
+    showCompleted: parsed.showCompleted ?? DEFAULT_PREFS.showCompleted,
+    collapsed: parsed.collapsed ?? {},
+    theme: parsed.theme ?? DEFAULT_PREFS.theme,
+    sidebarCollapsed: parsed.sidebarCollapsed ?? DEFAULT_PREFS.sidebarCollapsed,
+    showSubtasksOnBoard: parsed.showSubtasksOnBoard ?? DEFAULT_PREFS.showSubtasksOnBoard,
+  };
+}
+
 function loadPrefs(): UiPrefs {
   try {
     const raw = localStorage.getItem(PREF_KEY);
     if (!raw) return DEFAULT_PREFS;
-    const parsed = JSON.parse(raw) as Partial<UiPrefs>;
-    return { ...DEFAULT_PREFS, ...parsed, collapsed: parsed.collapsed ?? {} };
+    return normalizePrefs(JSON.parse(raw) as Partial<UiPrefs>);
   } catch {
     return DEFAULT_PREFS;
   }
@@ -87,7 +103,6 @@ export const useUi = create<UiState>((set, get) => {
         view: s.view,
         filter: s.filter,
         showCompleted: s.showCompleted,
-        ganttZoom: s.ganttZoom,
         collapsed: s.collapsed,
         theme: s.theme,
         sidebarCollapsed: s.sidebarCollapsed,

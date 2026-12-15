@@ -1,4 +1,4 @@
-// Taskbud — fast hierarchical todos with list, kanban and timeline views.
+// Taskbud — fast hierarchical todos with list and kanban views.
 //
 // The exe is a thin entry point: the flags that run without a window, the
 // single-instance handover, and the hand-off to internal/app.Run, which owns
