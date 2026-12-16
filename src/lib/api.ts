@@ -30,6 +30,8 @@ async function invoke<T>(method: string, ...args: unknown[]): Promise<T> {
 export const api = {
   listTasks: (includeArchived = false) => invoke<Task[]>("ListTasks", includeArchived),
   createTask: (input: CreateTaskInput) => invoke<TaskResult>("CreateTask", input),
+  /** Brings the main window forward and opens the task in it. */
+  openTask: (id: string) => invoke<void>("OpenTask", id),
   updateTask: (id: string, patch: UpdateTaskInput) => invoke<UpdateTaskResult>("UpdateTask", id, patch),
   /** Returns the ids that were removed (task + descendants). */
   deleteTask: (id: string) => invoke<string[]>("DeleteTask", id),

@@ -312,6 +312,18 @@ body {
   user-select: none;
 }
 
+/* The quick-capture panel sizes itself to its content (mygo FitContent),
+   so its root must be content-sized rather than filling a window. */
+html[data-window="capture"],
+html[data-window="capture"] body,
+html[data-window="capture"] #root {
+  height: auto;
+}
+
+html[data-window="capture"] body {
+  background: var(--bg);
+}
+
 input,
 textarea,
 [contenteditable] {

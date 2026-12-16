@@ -14,12 +14,22 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/butageek/taskbud/internal/hotkey"
+	"github.com/butageek/taskbud/internal/models"
 	"github.com/butageek/taskbud/internal/update"
 )
 
-// QuickCapture tells the page to open its capture box: the global hotkey and
-// the tray's item send it, after showing the window.
+// QuickCapture resets the quick-capture window's form: the global hotkey and
+// the tray's item send it before showing that window.
 var QuickCapture = mygo.NewEvent[struct{}]("quick-capture")
+
+// TaskCreated carries a newly inserted task to every page. The quick-capture
+// window creates tasks through the service without keeping a task store, so
+// the main window learns about them through this event.
+var TaskCreated = mygo.NewEvent[models.TaskResult]("taskbud:task-created")
+
+// RevealTask asks the main window's page to open a task: expand its path,
+// select it, open the detail panel and focus its row.
+var RevealTask = mygo.NewEvent[string]("taskbud:reveal-task")
 
 // UpdateEvent carries the updater's state to the settings dialog and the
 // startup toast (payload: update.View).
@@ -58,7 +68,9 @@ func Run(a *App, o Options) error {
 	s := &shell{app: a}
 	// The hotkey register needs the shell its key press will act on.
 	a.Hotkeys = mygoHotkeys{s}
-	mygo.BindAs("Api", NewService(a))
+	api := NewService(a)
+	api.openTask = s.openTask
+	mygo.BindAs("Api", api)
 	// No menu bar: the window never had one (mygo installs a default one).
 	mygo.App.SetMenu(nil)
 	mygo.App.SetWindowStateStore(WindowStates{Dir: o.DataDir, ScaleOf: ScreenScale})
@@ -96,11 +108,16 @@ const noWebView2 = "Taskbud shows its window with the Microsoft Edge WebView2 Ru
 	"https://developer.microsoft.com/microsoft-edge/webview2/\n\n" +
 	"— or update Microsoft Edge, which brings it, then start Taskbud again."
 
-// shell is the desktop side of the app: its window and tray, and whether a
+// shell is the desktop side of the app: its windows and tray, and whether a
 // quit is under way.
 type shell struct {
 	app *App
 	win *mygo.Window
+	// capture is the small floating quick-capture window, kept loaded but
+	// hidden: the global hotkey and the tray show it without the main window.
+	capture        *mygo.Window
+	captureReady   atomic.Bool
+	capturePending atomic.Bool
 	// tray is nil once the tray could not be made: closing the window then
 	// quits, as there is nowhere to hide it to.
 	tray     *mygo.Tray
@@ -123,6 +140,7 @@ func (s *shell) setup(o Options) error {
 		return errReported
 	}
 	s.win = s.newWindow()
+	s.capture = s.newCaptureWindow()
 	tray, err := s.newTray(o.TrayIcon, s.app.Settings().Hotkey)
 	if err != nil {
 		return err
@@ -174,6 +192,9 @@ func (s *shell) newWindow() *mygo.Window {
 // showMain brings the window back, wherever it was: minimized, hidden to the
 // tray, or behind another window.
 func (s *shell) showMain() {
+	if c := s.capture; c != nil && !c.IsDestroyed() && c.IsVisible() {
+		c.Hide()
+	}
 	w := s.win
 	if w == nil || w.IsDestroyed() {
 		log.Print("main window not found")
@@ -188,11 +209,102 @@ func (s *shell) showMain() {
 	w.Focus()
 }
 
-// quickCapture shows the window and asks the page for a capture.
+// quickCapture shows the quick-capture window alone. The main window stays
+// hidden in the tray: quick capture is a floating panel, not a state of the
+// main window.
 func (s *shell) quickCapture() {
-	s.showMain()
-	if err := QuickCapture.Broadcast(struct{}{}); err != nil {
+	if s.capture == nil || s.capture.IsDestroyed() {
+		log.Print("capture window not found")
+		return
+	}
+	if !s.captureReady.Load() {
+		// The hotkey can arrive before the hidden page finished loading;
+		// show it as soon as OnReadyToShow says it is painted.
+		s.capturePending.Store(true)
+		return
+	}
+	s.showCapture()
+}
+
+// newCaptureWindow makes the small floating quick-capture panel. It is a
+// mygo panel: above every app, out of the taskbar and app switcher, frameless
+// and centered on the display the pointer is on when shown. Its page reports
+// its own height (FitContent), so the metadata chips grow the card without
+// leaving empty space when there are none.
+func (s *shell) newCaptureWindow() *mygo.Window {
+	win := mygo.NewWindow(captureWindowOptions())
+	win.OnReadyToShow(func() {
+		s.captureReady.Store(true)
+		if s.capturePending.Swap(false) {
+			s.showCapture()
+		}
+	})
+	win.OnClose(func(e *mygo.CloseEvent) {
+		if s.quitting.Load() {
+			return
+		}
+		e.PreventDefault()
+		win.Hide()
+	})
+	// Clicking anywhere else dismisses the palette, as launchers do.
+	win.OnBlur(func() {
+		if !s.quitting.Load() {
+			win.Hide()
+		}
+	})
+	return win
+}
+
+func captureWindowOptions() mygo.WindowOptions {
+	return mygo.WindowOptions{
+		Title:           "Taskbud Quick Capture",
+		URL:             captureURL(),
+		Width:           captureWidth,
+		Height:          56,
+		FitContent:      true,
+		Panel:           true,
+		Frameless:       true,
+		CornerRadius:    12,
+		DisableResize:   true,
+		Hidden:          true,
+		BackgroundColor: "light-dark(#ffffff, #191919)",
+	}
+}
+
+// showCapture resets the capture form, centers the panel near the top of the
+// display the pointer is on, and focuses it.
+func (s *shell) showCapture() {
+	w := s.capture
+	if w == nil || w.IsDestroyed() {
+		return
+	}
+	if err := QuickCapture.Emit(w, struct{}{}); err != nil {
 		log.Printf("quick-capture event: %v", err)
+	}
+	width, height := w.Size()
+	d := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
+	w.SetPosition(
+		d.WorkArea.X+(d.WorkArea.Width-width)/2,
+		d.WorkArea.Y+(d.WorkArea.Height-height)/4,
+	)
+	w.Show()
+	w.Focus()
+}
+
+// openTask brings the main window forward and asks its page to open id.
+// The standalone quick-capture panel calls it after adding a task.
+func (s *shell) openTask(id string) {
+	if id == "" {
+		return
+	}
+	w := s.win
+	if w == nil || w.IsDestroyed() {
+		log.Print("main window not found")
+		return
+	}
+	s.showMain()
+	if err := RevealTask.Emit(w, id); err != nil {
+		log.Printf("taskbud:reveal-task event: %v", err)
 	}
 }
 
@@ -292,6 +404,20 @@ func pageURL() string {
 		return "/"
 	}
 	return pageScheme + "://localhost/"
+}
+
+// captureWidth is the quick-capture panel's width in DIPs; its page renders
+// the same fixed-width card, so FitContent changes only its height.
+const captureWidth = 560
+
+// captureURL is where the quick-capture window loads its page from. The
+// frontend picks the standalone capture view from this path instead of the
+// main app.
+func captureURL() string {
+	if mygo.IsDev() && os.Getenv("MYGO_DEV_URL") != "" {
+		return "/capture"
+	}
+	return pageScheme + "://localhost/capture"
 }
 
 // contentSecurityPolicy is the webview's, as the Tauri releases shipped it

@@ -2,8 +2,9 @@ import { on } from "mygo-runtime";
 import { useEffect } from "react";
 import { toast } from "../components/Toaster";
 import { api } from "../lib/api";
-import type { UpdateView } from "../lib/types";
+import type { TaskResult, UpdateView } from "../lib/types";
 import { errorMessage } from "../lib/utils";
+import { revealTask } from "../store/navigation";
 import { useTasks } from "../store/tasks";
 import { applyTheme, useUi } from "../store/ui";
 import { useUpdate } from "../store/update";
@@ -11,8 +12,11 @@ import { useUpdate } from "../store/update";
 /** Event: the updater's state moved (payload: `UpdateView`). */
 const UPDATE_EVENT = "taskbud:update";
 
-/** Event: the quick-capture hotkey or the tray's item was used (no payload). */
-const CAPTURE_EVENT = "quick-capture";
+/** Event: a task was created through the service (payload: `TaskResult`). */
+const TASK_CREATED_EVENT = "taskbud:task-created";
+
+/** Event: the quick-capture panel added a task and asks the main window to open it. */
+const REVEAL_TASK_EVENT = "taskbud:reveal-task";
 
 /**
  * Subscribes to an event the Go side sends (internal/app/run.go, mygo.
@@ -33,9 +37,11 @@ function listen<T>(name: string, handler: (payload: T) => void): () => void {
 const announced = new Set<string>();
 
 /**
- * Boots the app: loads tasks + settings, applies the theme, wires the OS-level
- * quick-capture hotkey (Go emits `quick-capture`) and the updater's state
- * (Go emits `taskbud:update`; a newer release becomes a toast).
+ * Boots the app: loads tasks + settings, applies the theme, keeps the store
+ * in sync with tasks created in the quick-capture window and opens tasks it
+ * asks to reveal (Go emits `taskbud:task-created` / `taskbud:reveal-task`),
+ * and wires the updater's state (Go emits `taskbud:update`; a newer release
+ * becomes a toast).
  */
 export function useAppInit(onLoadError?: (msg: string) => void) {
   const load = useTasks((s) => s.load);
@@ -64,13 +70,38 @@ export function useAppInit(onLoadError?: (msg: string) => void) {
         const view = useUpdate.getState().view;
         if (view) announce(view);
       });
-    const unlisten = listen(CAPTURE_EVENT, () => useUi.setState({ captureOpen: true }));
+    const unlistenTask = listen<TaskResult>(TASK_CREATED_EVENT, (result) => {
+      const store = useTasks.getState();
+      if (store.loaded) {
+        store.applyResult(result);
+      } else {
+        void store
+          .load()
+          .then(() => useTasks.getState().applyResult(result))
+          .catch((e) => console.error("failed to reload tasks", e));
+      }
+    });
+    const unlistenReveal = listen<string>(REVEAL_TASK_EVENT, (id) => {
+      const reveal = () => {
+        if (useTasks.getState().byId[id]) revealTask(id);
+      };
+      const store = useTasks.getState();
+      if (store.loaded && store.byId[id]) {
+        revealTask(id);
+        return;
+      }
+      void store
+        .load()
+        .then(reveal)
+        .catch((e) => console.error("failed to reveal task", e));
+    });
     const unlistenUpdate = listen<UpdateView>(UPDATE_EVENT, (view) => {
       useUpdate.getState().setView(view);
       announce(view);
     });
     return () => {
-      unlisten();
+      unlistenTask();
+      unlistenReveal();
       unlistenUpdate();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"log"
 
 	"github.com/butageek/taskbud/internal/hotkey"
 	"github.com/butageek/taskbud/internal/models"
@@ -17,6 +18,9 @@ import (
 // Only the methods meant for the page are exported: mygo exposes them all.
 type Service struct {
 	app *App
+	// openTask is wired by the shell in Run; nil in unit tests that only
+	// exercise the database methods.
+	openTask func(id string)
 }
 
 // NewService makes the page's service over an open app. mygo.BindAs("Api", …)
@@ -31,12 +35,26 @@ func (s *Service) ListTasks(_ context.Context, includeArchived *bool) ([]models.
 }
 
 // CreateTask inserts a task, placing it by its anchors or its client key.
+// Every page hears about it, so the quick-capture window's tasks appear in
+// the main window's store at once.
 func (s *Service) CreateTask(_ context.Context, input models.CreateTaskInput) (models.TaskResult, error) {
 	result, err := s.app.DB.CreateTask(input)
 	if err != nil {
 		return models.TaskResult{}, err
 	}
+	if err := TaskCreated.Broadcast(*result); err != nil {
+		log.Printf("taskbud:task-created event: %v", err)
+	}
 	return *result, nil
+}
+
+// OpenTask brings the main window forward and opens the task, used by the
+// standalone quick-capture panel after it adds one.
+func (s *Service) OpenTask(_ context.Context, id string) error {
+	if s.openTask != nil {
+		s.openTask(id)
+	}
+	return nil
 }
 
 // UpdateTask applies a patch: an absent field stays, null clears, a value sets.

@@ -230,6 +230,19 @@ func TestTaskMethodsAreTheStore(t *testing.T) {
 	}
 }
 
+func TestOpenTaskBringsTheMainWindowForward(t *testing.T) {
+	_, s, _ := newTestApp(t)
+	// Without the shell wired (unit tests) the call is a safe no-op.
+	if err := s.OpenTask(context.Background(), "task-1"); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	s.openTask = func(id string) { got = id }
+	if err := s.OpenTask(context.Background(), "task-42"); err != nil || got != "task-42" {
+		t.Fatalf("OpenTask = %q, %v", got, err)
+	}
+}
+
 func TestUpdateMethodsDriveTheUpdater(t *testing.T) {
 	_, s, _ := newTestApp(t)
 	f := &fakeUpdate{u: s.app.Updater}

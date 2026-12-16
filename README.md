@@ -10,8 +10,10 @@ views — both projections of one tree.
 
 ## Features (MVP)
 
-- **Quick capture** — global hotkey `Alt+Q` from anywhere. Natural language:
-  `Call the bank tomorrow !high`, `Submit report friday`, `Renew lease in 2 weeks`, `Pay taxes apr 15`.
+- **Quick capture** — global hotkey `Alt+Q` from anywhere opens a small floating panel over the
+  current app without bringing up the main window while Taskbud is in the tray; adding a task then
+  opens Taskbud on that task. Natural language: `Call the bank tomorrow !high`, `Submit report
+  friday`, `Renew lease in 2 weeks`, `Pay taxes apr 15`.
 - **Hierarchical list** — virtualized (thousands of rows), inline editing, Enter/Shift+Enter to add
   siblings/subtasks, Tab/Shift+Tab to indent/outdent, drag any row to reorder or nest — drag it
   right to indent under the row above, left to outdent.
@@ -145,7 +147,7 @@ collapsed rows, the theme) in `%LOCALAPPDATA%\dev.taskbud.app\EBWebView`.
 
 | Where | Keys | Action |
 |---|---|---|
-| Anywhere | `Alt+Q` | Quick capture (global, configurable in Settings) |
+| Anywhere | `Alt+Q` | Quick capture panel (global, configurable in Settings) |
 | Anywhere | `Ctrl+N` | Quick capture (inside the app) |
 | Anywhere | `Ctrl+K` | Search & command palette |
 | Anywhere | `Ctrl+1/2` | List / Board |

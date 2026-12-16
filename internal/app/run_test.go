@@ -172,6 +172,33 @@ func TestPageURLAndTheServedPolicy(t *testing.T) {
 	}
 }
 
+func TestCaptureWindowIsAFloatingQuickEntryPanel(t *testing.T) {
+	// The global shortcut must show only the capture panel: it is a mygo
+	// panel (above other apps, out of the taskbar), frameless, sized to its
+	// content, and created hidden until the hotkey asks for it.
+	opts := captureWindowOptions()
+	if !opts.Panel || !opts.Frameless || !opts.Hidden || !opts.FitContent || !opts.DisableResize {
+		t.Fatalf("options = %+v", opts)
+	}
+	if opts.URL != captureURL() || opts.Width != captureWidth || opts.Width <= 0 {
+		t.Fatalf("url/size = %q %d", opts.URL, opts.Width)
+	}
+	if opts.BackgroundColor != "light-dark(#ffffff, #191919)" {
+		t.Fatalf("background = %q", opts.BackgroundColor)
+	}
+	if captureURL() != "tauri://localhost/capture" {
+		t.Fatalf("captureURL = %q", captureURL())
+	}
+	t.Setenv("MYGO_DEV_URL", "http://localhost:1420")
+	want := "tauri://localhost/capture"
+	if mygo.IsDev() {
+		want = "/capture"
+	}
+	if captureURL() != want {
+		t.Fatalf("captureURL with dev server = %q, want %q", captureURL(), want)
+	}
+}
+
 // fstest makes an fs.FS of files on disk, as the embedded dist/ is.
 func fstest(t *testing.T, files map[string]string) fs.FS {
 	t.Helper()
