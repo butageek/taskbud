@@ -1,13 +1,12 @@
 import * as RadixDialog from "@radix-ui/react-dialog";
 import { CornerDownLeft, Inbox, Sparkles, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatDue } from "../lib/dates";
 import { parseQuickText, quickCaptureInput } from "../lib/nl";
 import { PRIORITY_LABEL } from "../lib/types";
 import { revealTask } from "../store/navigation";
 import { useTasks } from "../store/tasks";
 import { useUi } from "../store/ui";
-import { AnimatedCount } from "./AnimatedCount";
 import { PriorityFlag } from "./StatusIcon";
 import { toast } from "./Toaster";
 import { Dialog, DialogContent } from "./ui/dialog";
@@ -19,13 +18,15 @@ export function QuickCapture() {
   const create = useTasks((s) => s.create);
 
   const [text, setText] = useState("");
-  const [added, setAdded] = useState(0);
   const [busy, setBusy] = useState(false);
+  // Revealed once the dialog's close animation releases its focus trap; opening
+  // the task row earlier would let the trap pull focus back into the input.
+  const revealOnClose = useRef<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setText("");
-    setAdded(0);
+    revealOnClose.current = null;
   }, [open]);
 
   const parsed = useMemo(() => parseQuickText(text), [text]);
@@ -36,12 +37,9 @@ export function QuickCapture() {
     setBusy(true);
     try {
       const t = await create(quickCaptureInput(parsed));
-      setAdded((n) => n + 1);
-      setText("");
-      toast("Added", {
-        description: t.title,
-        action: { label: "View", onClick: () => revealTask(t.id, { view: "list" }) },
-      });
+      revealOnClose.current = t.id;
+      setOpen(false);
+      toast("Added", { description: t.title });
     } catch (e) {
       toast.error("Couldn't add task", { description: String(e) });
     } finally {
@@ -55,6 +53,13 @@ export function QuickCapture() {
         hideClose
         aria-describedby={undefined}
         className="top-[22vh] max-w-xl translate-y-0 overflow-hidden p-0"
+        onCloseAutoFocus={(e) => {
+          const id = revealOnClose.current;
+          if (!id) return;
+          revealOnClose.current = null;
+          e.preventDefault();
+          revealTask(id);
+        }}
       >
         <RadixDialog.Title className="sr-only">Quick capture</RadixDialog.Title>
         <div className="flex items-center gap-2.5 border-b border-line px-4 py-3">
@@ -121,20 +126,12 @@ export function QuickCapture() {
             <Kbd>
               <CornerDownLeft className="size-3" />
             </Kbd>
-            add & keep capturing
+            add & open task
           </span>
           <span className="flex items-center gap-1">
             <Kbd>Esc</Kbd> close
           </span>
-          <span className="ml-auto">
-            {added ? (
-              <>
-                <AnimatedCount value={added} className="tnum font-medium text-ink-2" /> added this session
-              </>
-            ) : (
-              `Press ${hotkey} anywhere`
-            )}
-          </span>
+          <span className="ml-auto">Press {hotkey} anywhere</span>
         </div>
       </DialogContent>
     </Dialog>
