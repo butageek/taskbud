@@ -43,12 +43,31 @@ export function DetailPanel() {
   // smoothly instead of snapping out of layout.
   const [closingTask, setClosingTask] = useState<Task | null>(null);
   const lastTaskRef = useRef<Task | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const open = detailOpen && Boolean(liveTask);
   if (open && liveTask) lastTaskRef.current = liveTask;
 
   useEffect(() => {
     if (!liveTask && selectedId) closeDetail();
   }, [liveTask, selectedId, closeDetail]);
+
+  // Clicking anywhere outside the flyout closes it. Portalled controls opened
+  // from the panel (selects, date pickers) and dialogs live outside the aside
+  // in the DOM, so they must not count as clicks outside.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      if (panelRef.current?.contains(target)) return;
+      if (target.closest("[data-radix-popper-content-wrapper]")) return;
+      if (target.closest('[role="dialog"], [role="alertdialog"]')) return;
+      closeDetail();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [open, closeDetail]);
 
   useEffect(() => {
     if (open) {
@@ -118,6 +137,7 @@ export function DetailPanel() {
 
   return (
     <aside
+      ref={panelRef}
       aria-hidden={!open}
       inert={!open || undefined}
       className={cn(
