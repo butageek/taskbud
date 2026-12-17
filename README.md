@@ -22,7 +22,7 @@ views — both projections of one tree.
   trees collect in a collapsible **Completed** section at the bottom of the List view; reopening any
   part of a tree keeps the rest beside it instead of splitting the family.
 - **Board** — To do / In progress / Done columns with cross-column drag, subtask progress bars.
-- **Detail panel** — status, priority, due/start date, estimate, notes, subtasks, breadcrumbs.
+- **Detail panel** — status, priority, due/start date, notes, subtasks, breadcrumbs.
 - **Search** — SQLite FTS5 (porter + unicode), prefix queries, `Ctrl+K` command palette.
 - **Updates** — checks GitHub Releases after launch; *Install update* runs the official installer
   in place, then Taskbud restarts. Nothing installs without a click.

@@ -472,6 +472,7 @@ function Card({
       role="button"
       tabIndex={overlay ? -1 : 0}
       data-flip={overlay ? undefined : task.id}
+      data-task-select={overlay ? undefined : task.id}
       onClick={() => onClick(task.id)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {

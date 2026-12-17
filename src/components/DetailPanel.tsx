@@ -1,6 +1,6 @@
 import { CornerUpLeft, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatDue, formatMinutes, formatTimestamp, parseMinutes } from "../lib/dates";
+import { formatDue, formatTimestamp } from "../lib/dates";
 import {
   PRIORITIES,
   PRIORITY_LABEL,
@@ -21,7 +21,7 @@ import { InlineTitle } from "./InlineTitle";
 import { PriorityFlag, StatusIcon, TaskCheckbox } from "./StatusIcon";
 import { toast } from "./Toaster";
 import { Button, IconButton } from "./ui/button";
-import { Input, Textarea } from "./ui/input";
+import { Textarea } from "./ui/input";
 import { Select, SelectContent, SelectCustomItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Tooltip } from "./ui/tooltip";
 
@@ -44,6 +44,8 @@ export function DetailPanel() {
   const [closingTask, setClosingTask] = useState<Task | null>(null);
   const lastTaskRef = useRef<Task | null>(null);
   const panelRef = useRef<HTMLElement>(null);
+  const notesDraft = useRef<{ id: string; value: string } | null>(null);
+  const titleDraft = useRef<{ id: string; value: string } | null>(null);
   const open = detailOpen && Boolean(liveTask);
   if (open && liveTask) lastTaskRef.current = liveTask;
 
@@ -51,9 +53,59 @@ export function DetailPanel() {
     if (!liveTask && selectedId) closeDetail();
   }, [liveTask, selectedId, closeDetail]);
 
+  const saveNotes = useCallback(
+    (id: string, value: string) => {
+      const current = useTasks.getState().byId[id];
+      if (!current || current.notes === value) return;
+      void update(id, { notes: value }).catch((e) =>
+        toast.error("Couldn't save notes", { description: String(e) }),
+      );
+    },
+    [update],
+  );
+
+  const saveTitle = useCallback(
+    (id: string, value: string) => {
+      const current = useTasks.getState().byId[id];
+      if (!current) return;
+      const t = value.trim();
+      if (t && t !== current.title) {
+        void update(id, { title: t }).catch((e) =>
+          toast.error("Couldn't save title", { description: String(e) }),
+        );
+      } else if (!t && current.title !== "Untitled") {
+        void update(id, { title: "Untitled" }).catch((e) =>
+          toast.error("Couldn't save title", { description: String(e) }),
+        );
+      }
+    },
+    [update],
+  );
+
+  const flushDrafts = useCallback(() => {
+    const notes = notesDraft.current;
+    notesDraft.current = null;
+    if (notes) saveNotes(notes.id, notes.value);
+    const title = titleDraft.current;
+    titleDraft.current = null;
+    if (title) saveTitle(title.id, title.value);
+  }, [saveNotes, saveTitle]);
+
+  // Save any pending title/notes edits whenever the panel closes, switches to
+  // another task, or unmounts. The inputs are uncontrolled and the panel can be
+  // removed before their blur event runs.
+  useEffect(() => {
+    const id = liveTask?.id;
+    return () => {
+      if (id) flushDrafts();
+    };
+  }, [liveTask?.id, flushDrafts]);
+
   // Clicking anywhere outside the flyout closes it. Portalled controls opened
-  // from the panel (selects, date pickers) and dialogs live outside the aside
-  // in the DOM, so they must not count as clicks outside.
+  // from the panel (selects, date pickers), dialogs and the task context menu
+  // live outside the aside in the DOM, so they must not count as clicks outside.
+  // Clicking a task row/card selects it directly instead of closing and reopening
+  // the panel (which flashed because pointerdown closed it before click reopened it).
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: PointerEvent) => {
@@ -62,12 +114,14 @@ export function DetailPanel() {
       if (!(target instanceof Element)) return;
       if (panelRef.current?.contains(target)) return;
       if (target.closest("[data-radix-popper-content-wrapper]")) return;
-      if (target.closest('[role="dialog"], [role="alertdialog"]')) return;
+      if (target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+      flushDrafts();
+      if (target.closest("[data-task-select]")) return;
       closeDetail();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
-  }, [open, closeDetail]);
+  }, [open, closeDetail, flushDrafts]);
 
   useEffect(() => {
     if (open) {
@@ -200,11 +254,13 @@ export function DetailPanel() {
                   "text-[17px] font-semibold leading-snug transition-colors duration-200",
                   task.status === "done" && "text-muted line-through",
                 )}
+                onChange={(v) => {
+                  titleDraft.current = { id: task.id, value: v };
+                }}
                 onCommit={(v, reason) => {
+                  titleDraft.current = null;
                   if (reason === "escape") return;
-                  const t = v.trim();
-                  if (t && t !== task.title) void update(task.id, { title: t });
-                  else if (!t && task.title !== "Untitled") void update(task.id, { title: "Untitled" });
+                  saveTitle(task.id, v);
                 }}
               />
             </div>
@@ -271,13 +327,6 @@ export function DetailPanel() {
                   {task.startDate ? formatDue(task.startDate) : "Add date"}
                 </button>
               </DatePicker>
-
-              <span className="text-ink-2">Estimate</span>
-              <EstimateInput
-                key={task.id}
-                value={task.estimateMinutes}
-                onCommit={(m) => void update(task.id, { estimateMinutes: m })}
-              />
             </div>
 
             <section className="mt-5">
@@ -286,9 +335,12 @@ export function DetailPanel() {
                 defaultValue={task.notes}
                 placeholder="Add notes…"
                 className="autogrow min-h-[60px] rounded-md border-transparent bg-transparent px-0 py-1 text-[13px] transition-[background-color,padding,border-color] duration-150 focus:border-line focus:bg-input focus:px-2"
+                onChange={(e) => {
+                  notesDraft.current = { id: task.id, value: e.currentTarget.value };
+                }}
                 onBlur={(e) => {
-                  if (e.currentTarget.value !== task.notes)
-                    void update(task.id, { notes: e.currentTarget.value });
+                  notesDraft.current = { id: task.id, value: e.currentTarget.value };
+                  flushDrafts();
                 }}
               />
             </section>
@@ -307,30 +359,6 @@ export function DetailPanel() {
         </div>
       ) : null}
     </aside>
-  );
-}
-
-function EstimateInput({ value, onCommit }: { value: number | null; onCommit: (m: number | null) => void }) {
-  const [text, setText] = useState<string | null>(null);
-  const shown = text ?? (value ? (formatMinutes(value) ?? "") : "");
-  return (
-    <Input
-      value={shown}
-      placeholder="e.g. 1h 30m"
-      className="h-7 w-28 text-[12.5px]"
-      onChange={(e) => setText(e.target.value)}
-      onBlur={() => {
-        if (text === null) return;
-        const parsed = parseMinutes(text);
-        if (parsed === undefined)
-          toast.error("Couldn't read the estimate", { description: "Use something like 45m, 1h 30m or 2h" });
-        else if (parsed !== value) onCommit(parsed);
-        setText(null);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
-      }}
-    />
   );
 }
 

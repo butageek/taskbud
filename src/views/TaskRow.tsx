@@ -11,7 +11,6 @@ import {
   DropdownMenuTrigger,
   DropdownSeparator,
 } from "../components/ui/dropdown-menu";
-import { formatMinutes } from "../lib/dates";
 import type { TreeRow } from "../lib/types";
 import { cn } from "../lib/utils";
 import { useChildProgress } from "../store/selectors";
@@ -266,11 +265,6 @@ export const TaskRow = ({
               {progress.done}/{progress.total}
             </span>
           ) : null}
-          {task.estimateMinutes ? (
-            <span className="tnum text-[11px] text-muted" title="Estimate">
-              {formatMinutes(task.estimateMinutes)}
-            </span>
-          ) : null}
           <DateChip date={task.dueDate} status={task.status} />
           <PriorityFlag priority={task.priority} className="ml-0.5" />
         </div>
@@ -345,6 +339,7 @@ export const TaskRow = ({
         registerRowRef?.(task.id, el);
       }}
       data-row-id={task.id}
+      data-task-select={task.id}
       data-flip={ghost ? undefined : task.id}
       tabIndex={-1}
       onClick={(e) => {

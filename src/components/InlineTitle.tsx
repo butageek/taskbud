@@ -13,6 +13,7 @@ export type CommitReason = "enter" | "blur" | "escape";
 export function InlineTitle({
   defaultValue,
   onCommit,
+  onChange,
   onEnter,
   onSpecialKey,
   className,
@@ -22,6 +23,8 @@ export function InlineTitle({
 }: {
   defaultValue: string;
   onCommit: (value: string, reason: CommitReason) => void;
+  /** Reports edits before commit, so a closing parent can flush pending text. */
+  onChange?: (value: string) => void;
   onEnter?: (value: string) => void;
   onSpecialKey?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => boolean | undefined;
   className?: string;
@@ -75,6 +78,7 @@ export function InlineTitle({
         // Re-arm for persistent editors (like DetailPanel) that stay mounted across edits.
         committed.current = false;
       }}
+      onChange={(e) => onChange?.(e.target.value)}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.nativeEvent.isComposing) return;
