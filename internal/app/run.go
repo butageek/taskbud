@@ -171,17 +171,24 @@ func (s *shell) newWindow() *mygo.Window {
 		Hidden:          true,
 		BackgroundColor: "light-dark(#ffffff, #191919)",
 	})
+	var pageReady atomic.Bool
 	win.OnReadyToShow(func() {
+		pageReady.Store(true)
 		Trace("the page is ready; showing the window")
 		win.Show()
 	})
 	// A safety net in case the page never became ready (no WebView2, a
-	// failed load): the window shows as it is.
+	// failed load): the window shows as it is. It stands down once the page
+	// is ready: a window hidden after that was hidden on purpose (closed to
+	// the tray, or quick capture has the screen) and must stay hidden.
 	time.AfterFunc(showFallback, func() {
-		if !win.IsDestroyed() && !win.IsVisible() {
+		mygo.RunOnMain(func() {
+			if !fallbackShows(pageReady.Load(), win.IsDestroyed(), win.IsVisible()) {
+				return
+			}
 			log.Print("the page did not become ready; showing the window as it is")
 			win.Show()
-		}
+		})
 	})
 	win.OnClose(func(e *mygo.CloseEvent) {
 		Trace("CloseRequested")
@@ -193,6 +200,13 @@ func (s *shell) newWindow() *mygo.Window {
 		win.Hide()
 	})
 	return win
+}
+
+// fallbackShows reports whether the main window's startup safety net should
+// show it: only when its page never became ready, the window still exists,
+// and it is not already visible.
+func fallbackShows(pageReady, destroyed, visible bool) bool {
+	return !pageReady && !destroyed && !visible
 }
 
 // showMain brings the window back, wherever it was: minimized, hidden to the

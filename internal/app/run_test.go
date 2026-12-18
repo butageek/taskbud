@@ -202,6 +202,25 @@ func TestCaptureWindowIsAFloatingQuickEntryPanel(t *testing.T) {
 	}
 }
 
+func TestMainFallbackStandsDownOnceThePageIsReady(t *testing.T) {
+	// The safety net only stands in for a page that never became ready. Once
+	// OnReadyToShow has run, a hidden main window was hidden on purpose
+	// (closed to the tray, or quick capture took the screen), so the timer
+	// firing later must not pop it back up.
+	if !fallbackShows(false, false, false) {
+		t.Error("a page that never became ready should fall back to showing the window")
+	}
+	if fallbackShows(true, false, false) {
+		t.Error("a window whose page became ready must stay hidden when the fallback fires")
+	}
+	if fallbackShows(false, true, false) {
+		t.Error("a destroyed window needs no fallback")
+	}
+	if fallbackShows(false, false, true) {
+		t.Error("a window already visible needs no fallback")
+	}
+}
+
 func TestCapturePositionCentersOnItsDisplay(t *testing.T) {
 	d := mygo.Display{WorkArea: mygo.Rectangle{X: 100, Y: 50, Width: 1000, Height: 800}}
 	x, y := capturePosition(d, 560, 56)
