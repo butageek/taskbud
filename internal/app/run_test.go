@@ -183,6 +183,9 @@ func TestCaptureWindowIsAFloatingQuickEntryPanel(t *testing.T) {
 	if opts.URL != captureURL() || opts.Width != captureWidth || opts.Width <= 0 {
 		t.Fatalf("url/size = %q %d", opts.URL, opts.Width)
 	}
+	if opts.Height != captureHeight || opts.Height <= 0 {
+		t.Fatalf("height = %d", opts.Height)
+	}
 	if opts.BackgroundColor != "light-dark(#ffffff, #191919)" {
 		t.Fatalf("background = %q", opts.BackgroundColor)
 	}
@@ -196,6 +199,40 @@ func TestCaptureWindowIsAFloatingQuickEntryPanel(t *testing.T) {
 	}
 	if captureURL() != want {
 		t.Fatalf("captureURL with dev server = %q, want %q", captureURL(), want)
+	}
+}
+
+func TestCapturePositionCentersOnItsDisplay(t *testing.T) {
+	d := mygo.Display{WorkArea: mygo.Rectangle{X: 100, Y: 50, Width: 1000, Height: 800}}
+	x, y := capturePosition(d, 560, 56)
+	if x != 320 || y != 236 {
+		t.Fatalf("position = %d,%d, want 320,236", x, y)
+	}
+	// A display left of the primary has a negative origin; the panel stays
+	// inside its work area.
+	d = mygo.Display{WorkArea: mygo.Rectangle{X: -1920, Y: 0, Width: 1920, Height: 1080}}
+	x, y = capturePosition(d, 560, 56)
+	if x != -1240 || y != 256 {
+		t.Fatalf("position = %d,%d, want -1240,256", x, y)
+	}
+}
+
+func TestSameScale(t *testing.T) {
+	for _, tc := range []struct {
+		a, b float64
+		want bool
+	}{
+		{1, 1, true},
+		{1.5, 1.5, true},
+		{1.25, 1.2500001, true},
+		{1, 1.5, false},
+		{1.25, 1.5, false},
+		{0, 1, true}, // a display that cannot tell its scale is 100%
+		{0, 1.5, false},
+	} {
+		if got := sameScale(tc.a, tc.b); got != tc.want {
+			t.Errorf("sameScale(%v, %v) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
 	}
 }
 

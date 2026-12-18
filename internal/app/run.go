@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -118,6 +119,11 @@ type shell struct {
 	capture        *mygo.Window
 	captureReady   atomic.Bool
 	capturePending atomic.Bool
+	// captureScale is the scale of the display capture was created on.
+	// WebView2 fixes its rasterization scale when the window is created, so
+	// moving the hidden panel to a display with another scale leaves the page
+	// too small (or too large): such a display gets a fresh window instead.
+	captureScale float64
 	// tray is nil once the tray could not be made: closing the window then
 	// quits, as there is nowhere to hide it to.
 	tray     *mygo.Tray
@@ -140,7 +146,7 @@ func (s *shell) setup(o Options) error {
 		return errReported
 	}
 	s.win = s.newWindow()
-	s.capture = s.newCaptureWindow()
+	s.capture = s.newCaptureWindow(mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()))
 	tray, err := s.newTray(o.TrayIcon, s.app.Settings().Hotkey)
 	if err != nil {
 		return err
@@ -213,30 +219,53 @@ func (s *shell) showMain() {
 // hidden in the tray: quick capture is a floating panel, not a state of the
 // main window.
 func (s *shell) quickCapture() {
-	if s.capture == nil || s.capture.IsDestroyed() {
-		log.Print("capture window not found")
-		return
+	s.showCaptureOn(mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()))
+}
+
+// showCaptureOn shows the capture panel on display d, creating a fresh panel
+// there first if the window belongs to a display of another scale.
+func (s *shell) showCaptureOn(d mygo.Display) {
+	if s.capture == nil || s.capture.IsDestroyed() || !sameScale(s.captureScale, d.ScaleFactor) {
+		s.newCaptureWindow(d)
 	}
 	if !s.captureReady.Load() {
 		// The hotkey can arrive before the hidden page finished loading;
-		// show it as soon as OnReadyToShow says it is painted.
+		// show it as soon as OnReadyToShow says it is painted. The same goes
+		// for a panel freshly made for another display scale.
 		s.capturePending.Store(true)
 		return
 	}
-	s.showCapture()
+	s.showCapture(d)
 }
 
-// newCaptureWindow makes the small floating quick-capture panel. It is a
-// mygo panel: above every app, out of the taskbar and app switcher, frameless
-// and centered on the display the pointer is on when shown. Its page reports
-// its own height (FitContent), so the metadata chips grow the card without
-// leaving empty space when there are none.
-func (s *shell) newCaptureWindow() *mygo.Window {
-	win := mygo.NewWindow(captureWindowOptions())
+// newCaptureWindow makes the small floating quick-capture panel on display d.
+// It is a mygo panel: above every app, out of the taskbar and app switcher,
+// frameless and centered on the display the pointer is on when shown. Its
+// page reports its own height (FitContent), so the metadata chips grow the
+// card without leaving empty space when there are none. Creating it at its
+// display's coordinates, rather than on the primary display and moving it
+// while hidden, keeps WebView2's rasterization scale in step with the
+// window's DPI on mixed-scale setups.
+func (s *shell) newCaptureWindow(d mygo.Display) *mygo.Window {
+	if old := s.capture; old != nil && !old.IsDestroyed() {
+		old.Destroy()
+	}
+	s.capture = nil
+	s.captureReady.Store(false)
+	s.capturePending.Store(false)
+	s.captureScale = d.ScaleFactor
+	opts := captureWindowOptions()
+	x, y := capturePosition(d, captureWidth, captureHeight)
+	opts.Position = &mygo.Point{X: x, Y: y}
+	win := mygo.NewWindow(opts)
+	s.capture = win
 	win.OnReadyToShow(func() {
+		if s.capture != win {
+			return
+		}
 		s.captureReady.Store(true)
 		if s.capturePending.Swap(false) {
-			s.showCapture()
+			s.showCaptureOn(mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()))
 		}
 	})
 	win.OnClose(func(e *mygo.CloseEvent) {
@@ -260,7 +289,7 @@ func captureWindowOptions() mygo.WindowOptions {
 		Title:           "Taskbud Quick Capture",
 		URL:             captureURL(),
 		Width:           captureWidth,
-		Height:          56,
+		Height:          captureHeight,
 		FitContent:      true,
 		Panel:           true,
 		Frameless:       true,
@@ -271,9 +300,9 @@ func captureWindowOptions() mygo.WindowOptions {
 	}
 }
 
-// showCapture resets the capture form, centers the panel near the top of the
-// display the pointer is on, and focuses it.
-func (s *shell) showCapture() {
+// showCapture resets the capture form, moves the panel near the top of its
+// display, and focuses it.
+func (s *shell) showCapture(d mygo.Display) {
 	w := s.capture
 	if w == nil || w.IsDestroyed() {
 		return
@@ -282,13 +311,29 @@ func (s *shell) showCapture() {
 		log.Printf("quick-capture event: %v", err)
 	}
 	width, height := w.Size()
-	d := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
-	w.SetPosition(
-		d.WorkArea.X+(d.WorkArea.Width-width)/2,
-		d.WorkArea.Y+(d.WorkArea.Height-height)/4,
-	)
+	x, y := capturePosition(d, width, height)
+	w.SetPosition(x, y)
 	w.Show()
 	w.Focus()
+}
+
+// capturePosition centers a panel of width × height horizontally near the
+// top of d's work area, in the screen's DIPs.
+func capturePosition(d mygo.Display, width, height int) (x, y int) {
+	return d.WorkArea.X + (d.WorkArea.Width-width)/2,
+		d.WorkArea.Y + (d.WorkArea.Height-height)/4
+}
+
+// sameScale reports whether two display scale factors describe the same DPI
+// scale. A display that cannot tell its scale (0) counts as 100%.
+func sameScale(a, b float64) bool {
+	if a <= 0 {
+		a = 1
+	}
+	if b <= 0 {
+		b = 1
+	}
+	return math.Abs(a-b) < 0.01
 }
 
 // openTask brings the main window forward and asks its page to open id.
@@ -408,7 +453,10 @@ func pageURL() string {
 
 // captureWidth is the quick-capture panel's width in DIPs; its page renders
 // the same fixed-width card, so FitContent changes only its height.
-const captureWidth = 560
+const (
+	captureWidth  = 560
+	captureHeight = 56 // until the page reports its content height
+)
 
 // captureURL is where the quick-capture window loads its page from. The
 // frontend picks the standalone capture view from this path instead of the
