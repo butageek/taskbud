@@ -449,7 +449,7 @@ func TestNormalizesDatesAndPreservesCompletedAt(t *testing.T) {
 	}
 }
 
-func TestCompletionCascadesDownAndUp(t *testing.T) {
+func TestCompletionCascadesDownButNotUp(t *testing.T) {
 	d := newDB(t)
 	parent := create(t, d, input("parent"))
 	a := create(t, d, child("a", parent.ID))
@@ -474,20 +474,30 @@ func TestCompletionCascadesDownAndUp(t *testing.T) {
 		t.Fatal("parent should stay open while b is")
 	}
 
-	// Completing the last open child completes the parent.
+	// Completing the last open child leaves the parent open too: parents are
+	// checked off explicitly, not inferred from their subtasks.
 	r, err = d.UpdateTask(b.ID, set(models.StatusDone))
 	if err != nil {
 		t.Fatal(err)
 	}
 	p, _ := d.GetTask(parent.ID)
-	if p.Status != models.StatusDone || p.CompletedAt == nil {
+	if p.Status != models.StatusTodo || p.CompletedAt != nil {
 		t.Fatalf("parent = %+v", p)
 	}
-	if !changed(r.Changed, parent.ID) {
-		t.Fatalf("parent not in changed: %+v", r.Changed)
+	if changed(r.Changed, parent.ID) {
+		t.Fatalf("parent should not be in changed: %+v", r.Changed)
 	}
 
-	// Unchecking a child reopens the parent that completion closed.
+	// Completing the parent completes every descendant; unchecking one of
+	// those children reopens the parent so it never sits above open work.
+	if _, err := d.UpdateTask(parent.ID, set(models.StatusDone)); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{a.ID, b.ID, aa.ID} {
+		if got, _ := d.GetTask(id); got.Status != models.StatusDone {
+			t.Fatalf("%s should be done", id)
+		}
+	}
 	r, err = d.UpdateTask(b.ID, set(models.StatusTodo))
 	if err != nil {
 		t.Fatal(err)
@@ -498,16 +508,13 @@ func TestCompletionCascadesDownAndUp(t *testing.T) {
 	if !changed(r.Changed, parent.ID) {
 		t.Fatalf("parent not in changed: %+v", r.Changed)
 	}
+	if got, _ := d.GetTask(a.ID); got.Status != models.StatusDone {
+		t.Fatal("a keeps its own progress")
+	}
 
-	// Completing the parent completes every descendant; unchecking it leaves
-	// the children's own progress alone.
+	// Unchecking the parent itself leaves the children's own progress alone.
 	if _, err := d.UpdateTask(parent.ID, set(models.StatusDone)); err != nil {
 		t.Fatal(err)
-	}
-	for _, id := range []string{a.ID, b.ID, aa.ID} {
-		if got, _ := d.GetTask(id); got.Status != models.StatusDone {
-			t.Fatalf("%s should be done", id)
-		}
 	}
 	if _, err := d.UpdateTask(parent.ID, set(models.StatusTodo)); err != nil {
 		t.Fatal(err)

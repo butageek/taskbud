@@ -44,7 +44,7 @@ test("completing a parent cascades down and marks parents to collapse", () => {
   assert.deepEqual(res.reopenedParents, []);
 });
 
-test("completing the last open child completes and collapses its ancestors", () => {
+test("completing the last open child leaves the parent open", () => {
   const byId = {
     p: task("p", null),
     a: task("a", "p", { status: "done", completedAt: "2026-01-02T00:00:00Z" }),
@@ -54,9 +54,9 @@ test("completing the last open child completes and collapses its ancestors", () 
   const nextB: Task = { ...byId.b, status: "done", completedAt: NOW, updatedAt: NOW };
 
   const res = applyStatusCascade(byId, children, "b", "todo", nextB, NOW);
-  assert.equal(res.byId.p?.status, "done");
-  assert.equal(res.byId.p?.completedAt, NOW);
-  assert.deepEqual(res.newlyDoneParents, ["p"]);
+  assert.equal(res.byId.p?.status, "todo");
+  assert.equal(res.byId.p?.completedAt, null);
+  assert.deepEqual(res.newlyDoneParents, []);
 });
 
 test("reopening a child reopens its done ancestors and marks them to expand", () => {

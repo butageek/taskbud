@@ -98,7 +98,7 @@ export interface TaskResult {
 
 export interface UpdateTaskResult {
   task: Task;
-  /** Other tasks whose status changed as a side effect (subtree / ancestors). */
+  /** Other tasks whose status changed as a side effect (subtree / reopened ancestors). */
   changed: Task[];
 }
 

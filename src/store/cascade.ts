@@ -10,7 +10,7 @@ export interface CascadePatch {
 
 /**
  * Pure mirror of `internal/db/db.go`'s tree completion rules so optimistic status
- * edits land in a single frame — parent cascade, ancestor completion/reopen,
+ * edits land in a single frame — subtree cascade, reopen of completed ancestors,
  * and collapse/expand all happen together instead of flickering in two steps
  * when IPC replies.
  */
@@ -46,18 +46,8 @@ export function applyStatusCascade(
       stack.push(...(children[cid] ?? []));
     }
 
-    // Complete ancestors whose direct children are now all done.
-    let pid = nextTask.parentId;
-    while (pid) {
-      const parent = nextById[pid];
-      if (!parent || parent.status === "done") break;
-      const kids = children[pid] ?? [];
-      const allDone = kids.length > 0 && kids.every((k) => nextById[k]?.status === "done");
-      if (!allDone) break;
-      nextById[pid] = { ...parent, status: "done", completedAt: now, updatedAt: now };
-      newlyDoneParents.push(pid);
-      pid = parent.parentId;
-    }
+    // Do not complete ancestors whose direct children are now all done:
+    // parents are completed explicitly, not inferred from their children.
   } else if (prevStatus === "done") {
     if (hasKids(id)) reopenedParents.push(id);
     reopenDoneAncestors(nextById, nextTask.parentId, now, reopenedParents);

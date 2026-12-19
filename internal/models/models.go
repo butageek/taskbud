@@ -150,8 +150,8 @@ func NewTaskResult(task Task, keyUpdates []KeyUpdate, changed []Task) TaskResult
 type UpdateTaskResult struct {
 	Task Task `json:"task"`
 	// Changed holds other tasks whose status changed as a side effect: a
-	// completed parent's descendants, or ancestors that became or stopped
-	// being complete.
+	// completed parent's descendants, or completed ancestors reopened when a
+	// task is left open.
 	Changed []Task `json:"changed"`
 }
 

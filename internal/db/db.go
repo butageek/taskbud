@@ -371,17 +371,15 @@ func (d *DB) UpdateTask(id string, input models.UpdateTaskInput) (*models.Update
 		return nil, err
 	}
 
-	// Completion is a tree operation, not a row operation: checking a
-	// parent completes its subtree, and checking the last open child
-	// completes the parent. Unchecking a child undoes that completion.
+	// Completion is a tree operation, not a row operation: checking a parent
+	// completes its subtree, and leaving a task open reopens completed
+	// ancestors. Finishing the last child deliberately leaves the parent open:
+	// parents are completed explicitly, not inferred from their children.
 	changed := []models.Task{}
 	if task.Status != prevStatus {
 		switch {
 		case task.Status == models.StatusDone:
 			if err := cascadeDone(tx, task, now, &changed); err != nil {
-				return nil, err
-			}
-			if err := completeAncestors(tx, task, now, &changed); err != nil {
 				return nil, err
 			}
 		case prevStatus == models.StatusDone:
@@ -699,37 +697,8 @@ func cascadeDone(c q, task *models.Task, now string, changed *[]models.Task) err
 	return nil
 }
 
-// completeAncestors walks up after a child turns done: a parent with children
-// is complete exactly when all of them are, so finishing the last subtask
-// closes the task.
-func completeAncestors(c q, task *models.Task, now string, changed *[]models.Task) error {
-	parentID := task.ParentID
-	for parentID != nil {
-		parent, err := get(c, *parentID)
-		if err != nil {
-			return err
-		}
-		if parent.Status == models.StatusDone {
-			break
-		}
-		done, err := allChildrenDone(c, *parentID)
-		if err != nil {
-			return err
-		}
-		if !done {
-			break
-		}
-		if _, err := setStatus(c, parent, models.StatusDone, now); err != nil {
-			return err
-		}
-		*changed = append(*changed, *parent)
-		parentID = parent.ParentID
-	}
-	return nil
-}
-
-// reopenAncestors undoes the completion a cascade handed to the ancestors of
-// a task that is open again, so a done task never keeps an open subtask.
+// reopenAncestors reopens completed ancestors when one of their tasks is open
+// again, so a done task never keeps an open subtask.
 func reopenAncestors(c q, task *models.Task, now string, changed *[]models.Task) error {
 	parentID := task.ParentID
 	for parentID != nil {
@@ -747,13 +716,6 @@ func reopenAncestors(c q, task *models.Task, now string, changed *[]models.Task)
 		parentID = parent.ParentID
 	}
 	return nil
-}
-
-func allChildrenDone(c q, parentID string) (bool, error) {
-	var total, done int64
-	err := c.QueryRowContext(ctxBG,
-		"SELECT COUNT(*), COALESCE(SUM(status = 'done'), 0) FROM tasks WHERE parent_id = ?1", parentID).Scan(&total, &done)
-	return total > 0 && total == done, err
 }
 
 // isDescendant reports whether candidate is the task `ancestor` itself or

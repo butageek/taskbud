@@ -17,10 +17,11 @@ views — both projections of one tree.
 - **Hierarchical list** — virtualized (thousands of rows), inline editing, Enter/Shift+Enter to add
   siblings/subtasks, Tab/Shift+Tab to indent/outdent, drag any row to reorder or nest — drag it
   right to indent under the row above, left to outdent.
-- **Tree-aware completion** — a parent row shows its subtask progress; completing the last subtask
-  completes the parent, and completing a parent completes its whole subtree. Fully completed task
-  trees collect in a collapsible **Completed** section at the bottom of the List view; reopening any
-  part of a tree keeps the rest beside it instead of splitting the family.
+- **Tree-aware completion** — a parent row shows its subtask progress; completing a parent
+  completes its whole subtree, while finishing every subtask leaves the parent open to check off
+  explicitly. Fully completed task trees collect in a collapsible **Completed** section at the
+  bottom of the List view; reopening any part of a tree keeps the rest beside it instead of
+  splitting the family.
 - **Board** — To do / In progress / Done columns with cross-column drag, subtask progress bars.
 - **Detail panel** — status, priority, due/start date, notes, subtasks, breadcrumbs.
 - **Search** — SQLite FTS5 (porter + unicode), prefix queries, `Ctrl+K` command palette.
