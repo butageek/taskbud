@@ -1,4 +1,8 @@
-import { CornerUpLeft, Plus, Trash2, X } from "lucide-react";
+import type { DragEndEvent } from "@dnd-kit/core";
+import { closestCenter, DndContext, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { CornerUpLeft, GripVertical, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatDue, formatTimestamp } from "../lib/dates";
 import {
@@ -368,9 +372,11 @@ function Subtasks({ task }: { task: Task }) {
   const create = useTasks((s) => s.create);
   const update = useTasks((s) => s.update);
   const remove = useTasks((s) => s.remove);
+  const move = useTasks((s) => s.move);
   const select = useUi((s) => s.select);
   const [adding, setAdding] = useState(false);
   const [addKey, setAddKey] = useState(0);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
 
   const commitAdd = useCallback(
     (v: string) => {
@@ -383,6 +389,24 @@ function Subtasks({ task }: { task: Task }) {
     },
     [create, task.id],
   );
+
+  const onDragEnd = (e: DragEndEvent) => {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const oldIndex = kids.findIndex((k) => k.id === active.id);
+    const newIndex = kids.findIndex((k) => k.id === over.id);
+    const target = kids[newIndex];
+    if (oldIndex < 0 || newIndex < 0 || !target) return;
+    // Dropping below the anchor places the task after it; dropping above
+    // places it before it. The list updates optimistically, like list view.
+    const movingDown = newIndex > oldIndex;
+    void move({
+      id: String(active.id),
+      newParentId: task.id,
+      beforeId: movingDown ? null : target.id,
+      afterId: movingDown ? target.id : null,
+    }).catch((err) => toast.error("Couldn't reorder subtask", { description: String(err) }));
+  };
 
   return (
     <section className="mt-5">
@@ -402,45 +426,26 @@ function Subtasks({ task }: { task: Task }) {
           />
         </div>
       ) : null}
-      <ul className="-mx-2">
-        {kids.map((k) => (
-          <li
-            key={k.id}
-            className="group flex items-center gap-2 rounded-md px-2 py-1 transition-colors duration-150 hover:bg-hover"
-          >
-            <TaskCheckbox
-              status={k.status}
-              size="sm"
-              onToggle={() => void update(k.id, { status: k.status === "done" ? "todo" : "done" })}
-              onCycle={() =>
-                void update(k.id, {
-                  status: k.status === "done" ? "todo" : k.status === "todo" ? "inProgress" : "done",
-                })
-              }
-            />
-            <button
-              type="button"
-              className={cn(
-                "min-w-0 flex-1 cursor-pointer truncate text-left text-[13px] transition-colors duration-200",
-                k.status === "done" && "text-muted line-through",
-              )}
-              onClick={() => select(k.id)}
-            >
-              {k.title}
-            </button>
-            <DateChip date={k.dueDate} status={k.status} />
-            <PriorityFlag priority={k.priority} />
-            <button
-              type="button"
-              className="focus-ring flex size-5 cursor-pointer items-center justify-center rounded text-faint opacity-0 transition-[opacity,color,background-color] duration-150 hover:bg-active hover:text-danger group-hover:opacity-100"
-              aria-label="Delete subtask"
-              onClick={() => void remove(k.id)}
-            >
-              <X className="size-3" />
-            </button>
-          </li>
-        ))}
-      </ul>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <SortableContext items={kids.map((k) => k.id)} strategy={verticalListSortingStrategy}>
+          <ul className="-mx-2">
+            {kids.map((k) => (
+              <SortableSubtask
+                key={k.id}
+                task={k}
+                onSelect={() => select(k.id)}
+                onToggle={() => void update(k.id, { status: k.status === "done" ? "todo" : "done" })}
+                onCycle={() =>
+                  void update(k.id, {
+                    status: k.status === "done" ? "todo" : k.status === "todo" ? "inProgress" : "done",
+                  })
+                }
+                onRemove={() => void remove(k.id)}
+              />
+            ))}
+          </ul>
+        </SortableContext>
+      </DndContext>
       {adding ? (
         <div className="mt-1 flex items-center gap-2 rounded-md bg-muted-bg px-2 py-1 animate-fade-in">
           <span className="size-3.5 shrink-0 rounded-full border-[1.5px] border-line-strong" />
@@ -474,5 +479,68 @@ function Subtasks({ task }: { task: Task }) {
         </button>
       )}
     </section>
+  );
+}
+
+function SortableSubtask({
+  task,
+  onSelect,
+  onToggle,
+  onCycle,
+  onRemove,
+}: {
+  task: Task;
+  onSelect: () => void;
+  onToggle: () => void;
+  onCycle: () => void;
+  onRemove: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: task.id,
+  });
+  return (
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn(
+        "group relative flex items-center gap-2 rounded-md px-2 py-1 transition-colors duration-150 hover:bg-hover",
+        isDragging && "z-10 bg-bg shadow-pop",
+      )}
+    >
+      <button
+        type="button"
+        {...attributes}
+        {...listeners}
+        aria-label={`Reorder ${task.title || "subtask"}`}
+        title="Drag to reorder"
+        className={cn(
+          "focus-ring -ml-0.5 flex size-4 shrink-0 cursor-grab touch-none items-center justify-center rounded text-faint transition-[opacity,color] duration-150 hover:text-ink-2 active:cursor-grabbing",
+          isDragging ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+        )}
+      >
+        <GripVertical className="size-3.5 -scale-x-100" />
+      </button>
+      <TaskCheckbox status={task.status} size="sm" onToggle={onToggle} onCycle={onCycle} />
+      <button
+        type="button"
+        className={cn(
+          "min-w-0 flex-1 cursor-pointer truncate text-left text-[13px] transition-colors duration-200",
+          task.status === "done" && "text-muted line-through",
+        )}
+        onClick={onSelect}
+      >
+        {task.title}
+      </button>
+      <DateChip date={task.dueDate} status={task.status} />
+      <PriorityFlag priority={task.priority} />
+      <button
+        type="button"
+        className="focus-ring flex size-5 cursor-pointer items-center justify-center rounded text-faint opacity-0 transition-[opacity,color,background-color] duration-150 hover:bg-active hover:text-danger group-hover:opacity-100"
+        aria-label="Delete subtask"
+        onClick={onRemove}
+      >
+        <X className="size-3" />
+      </button>
+    </li>
   );
 }
