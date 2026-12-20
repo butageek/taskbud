@@ -264,7 +264,14 @@ func (d *DB) CreateTask(input models.CreateTaskInput) (*models.TaskResult, error
 	defer tx.Rollback()
 
 	if parentID != nil {
-		if _, err := get(tx, *parentID); err != nil {
+		parent, err := get(tx, *parentID)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateParent(parent); err != nil {
+			return nil, err
+		}
+		if err := validateSubtaskDates(&task, parent); err != nil {
 			return nil, err
 		}
 	}
@@ -362,6 +369,26 @@ func (d *DB) UpdateTask(id string, input models.UpdateTaskInput) (*models.Update
 			return nil, err
 		}
 	}
+	if input.DueDate.IsSet() || input.StartDate.IsSet() {
+		if task.ParentID != nil {
+			parent, err := get(tx, *task.ParentID)
+			if err != nil {
+				return nil, err
+			}
+			if err := validateSubtaskDates(task, parent); err != nil {
+				return nil, err
+			}
+		}
+		kids, err := childTasks(tx, task.ID)
+		if err != nil {
+			return nil, err
+		}
+		for i := range kids {
+			if err := validateSubtaskDates(&kids[i], task); err != nil {
+				return nil, err
+			}
+		}
+	}
 	task.UpdatedAt = now
 
 	_, err = tx.ExecContext(ctxBG, `UPDATE tasks SET title = ?1, notes = ?2, status = ?3, priority = ?4, due_date = ?5, start_date = ?6, estimate_minutes = ?7, updated_at = ?8, completed_at = ?9 WHERE id = ?10`,
@@ -435,7 +462,8 @@ func (d *DB) MoveTask(input models.MoveTaskInput) (*models.TaskResult, error) {
 	}
 	newParent := blankToNone(input.NewParentID)
 	if newParent != nil {
-		if _, err := get(tx, *newParent); err != nil {
+		parent, err := get(tx, *newParent)
+		if err != nil {
 			return nil, err
 		}
 		under, err := isDescendant(tx, input.ID, *newParent)
@@ -444,6 +472,19 @@ func (d *DB) MoveTask(input models.MoveTaskInput) (*models.TaskResult, error) {
 		}
 		if under {
 			return nil, &models.ValidationError{Msg: "cannot move a task under one of its own subtasks"}
+		}
+		if err := validateParent(parent); err != nil {
+			return nil, err
+		}
+		hasKids, err := hasChildren(tx, input.ID)
+		if err != nil {
+			return nil, err
+		}
+		if hasKids {
+			return nil, &models.ValidationError{Msg: "a task with subtasks cannot be moved under another task"}
+		}
+		if err := validateSubtaskDates(task, parent); err != nil {
+			return nil, err
 		}
 	}
 	keyUpdates := []models.KeyUpdate{}
@@ -614,6 +655,43 @@ func validateDate(d *string) (*string, error) {
 		return nil, &models.ValidationError{Msg: fmt.Sprintf("invalid date %q, expected YYYY-MM-DD", s)}
 	}
 	return &parsed, nil
+}
+
+// validateParent rejects using a subtask as a parent: the tree has at most
+// one subtask level.
+func validateParent(parent *models.Task) error {
+	if parent.ParentID != nil {
+		return &models.ValidationError{Msg: "subtask cannot have subtasks"}
+	}
+	return nil
+}
+
+// validateSubtaskDates enforces that a subtask starts no earlier than its
+// parent and is due no later than its parent. Missing dates impose no bound.
+func validateSubtaskDates(child, parent *models.Task) error {
+	if child.StartDate != nil && parent.StartDate != nil && compareDates(*child.StartDate, *parent.StartDate) < 0 {
+		return &models.ValidationError{Msg: "subtask start date cannot be before parent start date"}
+	}
+	if child.DueDate != nil && parent.DueDate != nil && compareDates(*child.DueDate, *parent.DueDate) > 0 {
+		return &models.ValidationError{Msg: "subtask due date cannot be after parent due date"}
+	}
+	return nil
+}
+
+func childTasks(c q, parentID string) ([]models.Task, error) {
+	rows, err := c.QueryContext(ctxBG, "SELECT "+cols+" FROM tasks WHERE parent_id = ?1 ORDER BY order_key", parentID)
+	if err != nil {
+		return nil, err
+	}
+	return collectTasks(rows)
+}
+
+func hasChildren(c q, id string) (bool, error) {
+	var n int
+	if err := c.QueryRowContext(ctxBG, "SELECT COUNT(1) FROM tasks WHERE parent_id = ?1", id).Scan(&n); err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
 
 type sibling struct{ id, key string }

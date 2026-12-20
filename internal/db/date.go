@@ -74,3 +74,62 @@ func daysIn(month, year int) int {
 	// time.Date normalizes, so day 0 of the next month is its last day.
 	return time.Date(year, time.Month(month+1), 0, 0, 0, 0, 0, time.UTC).Day()
 }
+
+// compareDates orders two dates by calendar value, returning -1, 0 or 1.
+// It compares parsed components rather than strings so years of different
+// widths (and negative years) sort correctly.
+func compareDates(a, b string) int {
+	ay, am, ad, aok := dateParts(a)
+	by, bm, bd, bok := dateParts(b)
+	if !aok || !bok {
+		return strings.Compare(a, b)
+	}
+	switch {
+	case ay != by:
+		return cmpInt(ay, by)
+	case am != bm:
+		return cmpInt(am, bm)
+	default:
+		return cmpInt(ad, bd)
+	}
+}
+
+func dateParts(s string) (year, month, day int, ok bool) {
+	canonical, valid := parseDate(s)
+	if !valid {
+		return 0, 0, 0, false
+	}
+	i := strings.LastIndexByte(canonical, '-')
+	if i < 0 {
+		return 0, 0, 0, false
+	}
+	day, err := strconv.Atoi(canonical[i+1:])
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	rest := canonical[:i]
+	j := strings.LastIndexByte(rest, '-')
+	if j < 0 {
+		return 0, 0, 0, false
+	}
+	month, err = strconv.Atoi(rest[j+1:])
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	year, err = strconv.Atoi(rest[:j])
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	return year, month, day, true
+}
+
+func cmpInt(a, b int) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	default:
+		return 0
+	}
+}

@@ -13,6 +13,7 @@ import {
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
+import { dateInRange } from "../lib/constraints";
 import { fromISO, toISO } from "../lib/dates";
 import { cn } from "../lib/utils";
 import { IconButton } from "./ui/button";
@@ -30,11 +31,17 @@ export function DatePicker({
   onChange,
   children,
   align = "start",
+  min = null,
+  max = null,
 }: {
   value: string | null;
   onChange: (iso: string | null) => void;
   children: ReactNode;
   align?: "start" | "end" | "center";
+  /** Earliest selectable date (YYYY-MM-DD), inclusive. */
+  min?: string | null;
+  /** Latest selectable date (YYYY-MM-DD), inclusive. */
+  max?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState(() => startOfMonth(fromISO(value) ?? new Date()));
@@ -62,16 +69,24 @@ export function DatePicker({
       <PopoverContent align={align} className="w-auto p-2">
         <div className="flex">
           <div className="flex flex-col gap-0.5 pr-2 border-r border-line">
-            {QUICK.map((q) => (
-              <button
-                key={q.label}
-                type="button"
-                className="rounded-md px-2 py-1 text-left text-xs text-ink-2 hover:bg-hover hover:text-ink"
-                onClick={() => pick(toISO(addDaysLocal(q.offset)))}
-              >
-                {q.label}
-              </button>
-            ))}
+            {QUICK.map((q) => {
+              const iso = toISO(addDaysLocal(q.offset));
+              const disabled = !dateInRange(iso, min, max);
+              return (
+                <button
+                  key={q.label}
+                  type="button"
+                  disabled={disabled}
+                  className={cn(
+                    "rounded-md px-2 py-1 text-left text-xs text-ink-2 hover:bg-hover hover:text-ink",
+                    disabled && "pointer-events-none opacity-40",
+                  )}
+                  onClick={() => pick(iso)}
+                >
+                  {q.label}
+                </button>
+              );
+            })}
             {value ? (
               <button
                 type="button"
@@ -109,16 +124,19 @@ export function DatePicker({
                 const iso = toISO(d);
                 const selected = value === iso;
                 const today = isSameDay(d, new Date());
+                const disabled = !dateInRange(iso, min, max);
                 return (
                   <button
                     key={iso}
                     type="button"
+                    disabled={disabled}
                     onClick={() => pick(iso)}
                     className={cn(
                       "flex h-7 cursor-pointer items-center justify-center rounded-md text-xs transition-[background-color,color,transform] duration-150 active:scale-90 tnum",
                       !isSameMonth(d, cursor) && "text-faint",
                       selected ? "bg-accent font-semibold text-white shadow-sm" : "hover:bg-hover",
                       today && !selected && "font-semibold text-accent-ink",
+                      disabled && "pointer-events-none opacity-30",
                     )}
                   >
                     {format(d, "d")}

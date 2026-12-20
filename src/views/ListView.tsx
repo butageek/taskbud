@@ -521,7 +521,8 @@ export function ListView() {
         if (key === "tab") {
           const anchorId = draft.afterId ?? draft.beforeId;
           const anchor = anchorId ? byId[anchorId] : undefined;
-          if (!anchor) return;
+          // A subtask cannot become a parent, so Tab stops at one level.
+          if (!anchor || anchor.parentId !== null) return;
           setCollapsed([anchor.id], false);
           setDraft((d) => (d ? { ...d, parentId: anchor.id, afterId: null, beforeId: null } : d));
         } else {
@@ -673,6 +674,8 @@ export function ListView() {
       },
       toggleCollapse: (id) => toggleCollapsed(id),
       addChild: (id) => {
+        const t = byId[id];
+        if (!t || t.parentId !== null) return;
         setCollapsed([id], false);
         startDraft({ parentId: id, afterId: null, beforeId: null });
       },
@@ -686,6 +689,9 @@ export function ListView() {
         const i = indexOf(id);
         const row = displayRows[i];
         if (!t || !row) return;
+        // Subtasks stay one level deep: a task with subtasks cannot become a
+        // subtask, and a subtask cannot be indented again.
+        if (t.parentId !== null || (children[id]?.length ?? 0) > 0) return;
         for (let k = i - 1; k >= 0; k--) {
           const r = displayRows[k];
           if (!r || isHeader(r)) continue;
@@ -734,6 +740,7 @@ export function ListView() {
       indexOf,
       displayRows,
       duplicateTree,
+      children,
     ],
   );
 
@@ -744,8 +751,10 @@ export function ListView() {
       const t = row.task;
       if (matchShortcut(e, "Enter", { shift: true })) {
         e.preventDefault();
-        setCollapsed([id], false);
-        startDraft({ parentId: id, afterId: null, beforeId: null });
+        if (t.parentId === null) {
+          setCollapsed([id], false);
+          startDraft({ parentId: id, afterId: null, beforeId: null });
+        }
       } else if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         startDraft({ parentId: t.parentId, afterId: id, beforeId: null });
@@ -823,7 +832,16 @@ export function ListView() {
     const rowEl = target.closest("[data-row-id]") as HTMLElement | null;
     const id = rowEl?.dataset.rowId;
     const row = id && id !== DRAFT_ID ? displayRows.find((r) => r.task.id === id) : undefined;
-    setContextMenu(row ? { x: e.clientX, y: e.clientY, row } : null);
+    setContextMenu(
+      row
+        ? {
+            x: e.clientX,
+            y: e.clientY,
+            row,
+            canIndent: row.task.parentId === null && (children[row.task.id]?.length ?? 0) === 0,
+          }
+        : null,
+    );
   };
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
 
@@ -847,13 +865,14 @@ export function ListView() {
     const active = byId[activeId];
     const row = displayRows.find((r) => r.task.id === activeId);
     if (!active || !row) return null;
+    const activeHasChildren = (children[activeId]?.length ?? 0) > 0;
     const dx = pointer.current.x - dragStart.current.x;
     const dy = pointer.current.y - dragStart.current.y;
     // Only a mostly-sideways drag changes the level; a reorder with some
     // horizontal drift must still use the before/after bands.
     const sideways = Math.abs(dx) > Math.abs(dy);
 
-    if (sideways && dx >= INDENT_DRAG) {
+    if (sideways && dx >= INDENT_DRAG && active.parentId === null && !activeHasChildren) {
       for (let k = displayRows.indexOf(row) - 1; k >= 0; k--) {
         const r = displayRows[k];
         if (!r || isHeader(r)) continue;
@@ -870,10 +889,16 @@ export function ListView() {
     if (!over) return null;
     const id = String(over.id);
     if (id === activeId || id === COMPLETED_ID || forbidden.has(id)) return null;
+    const targetTask = byId[id];
+    if (!targetTask) return null;
     const rect = over.rect;
     if (!rect) return null;
     const y = pointer.current.y - rect.top;
     const pos = y < rect.height * 0.28 ? "before" : y > rect.height * 0.72 ? "after" : "child";
+    // Keep the tree one subtask deep: a subtask cannot accept children, and a
+    // task that already has subtasks cannot be nested under another task.
+    if (pos === "child" && (targetTask.parentId !== null || activeHasChildren)) return null;
+    if (pos !== "child" && targetTask.parentId !== active.parentId && activeHasChildren) return null;
     return { id, pos: pos as "before" | "after" | "child" };
   };
   // onDragMove (not only onDragOver) keeps the drop band and the sideways

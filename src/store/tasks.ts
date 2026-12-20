@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api } from "../lib/api.ts";
+import { subtaskDateViolation } from "../lib/constraints.ts";
 import { between } from "../lib/ordering.ts";
 import type {
   CreateTaskInput,
@@ -299,6 +300,14 @@ export const useTasks = create<TasksState>((set, get) => ({
     const id = input.id ?? uuid();
     const parentId = input.parentId ?? null;
     const { byId, children } = get();
+    const parent = parentId ? byId[parentId] : undefined;
+    if (parent && parent.parentId !== null) {
+      throw new Error("Subtasks cannot have subtasks");
+    }
+    const dateError = parent
+      ? subtaskDateViolation({ startDate: input.startDate ?? null, dueDate: input.dueDate ?? null }, parent)
+      : null;
+    if (dateError) throw new Error(dateError);
     const parentKey = keyOf(parentId);
     const sibs = children[parentKey] ?? [];
     let orderKey: string | undefined;
@@ -395,6 +404,21 @@ export const useTasks = create<TasksState>((set, get) => ({
     if (patch.dueDate !== undefined) next.dueDate = patch.dueDate ?? null;
     if (patch.startDate !== undefined) next.startDate = patch.startDate ?? null;
     if (patch.estimateMinutes !== undefined) next.estimateMinutes = patch.estimateMinutes ?? null;
+
+    if (patch.dueDate !== undefined || patch.startDate !== undefined) {
+      const all = get().byId;
+      const parent = prev.parentId ? all[prev.parentId] : undefined;
+      if (parent) {
+        const violation = subtaskDateViolation(next, parent);
+        if (violation) throw new Error(violation);
+      }
+      for (const cid of get().children[id] ?? []) {
+        const child = all[cid];
+        if (!child) continue;
+        const violation = subtaskDateViolation(child, next);
+        if (violation) throw new Error(violation);
+      }
+    }
 
     // Apply the full tree completion cascade and collapse/reopen in one frame so
     // animations never see a half-updated tree before the IPC reply lands.
@@ -513,6 +537,17 @@ export const useTasks = create<TasksState>((set, get) => ({
     const newParentId = input.newParentId ?? null;
     const newParentKey = keyOf(newParentId);
     if (oldParentKey === newParentKey && input.beforeId === undefined && input.afterId === undefined) return;
+    const newParent = newParentId ? byId[newParentId] : undefined;
+    if (newParent) {
+      if (newParent.parentId !== null) {
+        throw new Error("Subtasks cannot have subtasks");
+      }
+      if ((children[input.id]?.length ?? 0) > 0) {
+        throw new Error("A task with subtasks cannot be moved under another task");
+      }
+      const violation = subtaskDateViolation(task, newParent);
+      if (violation) throw new Error(violation);
+    }
 
     const sibs = (children[newParentKey] ?? []).filter((x) => x !== input.id);
     let orderKey: string | undefined;

@@ -10,6 +10,7 @@ export interface ContextMenuTarget {
   x: number;
   y: number;
   row: TreeRow;
+  canIndent: boolean;
 }
 
 /**
@@ -94,8 +95,12 @@ export function TaskContextMenu({
       style={{ left: pos.x, top: pos.y }}
     >
       <MenuItem onSelect={() => run(() => actions.addBelow(id))}>Add task below</MenuItem>
-      <MenuItem onSelect={() => run(() => actions.addChild(id))}>Add subtask</MenuItem>
-      <MenuItem onSelect={() => run(() => actions.indent(id))}>Indent</MenuItem>
+      <MenuItem disabled={target.row.task.parentId !== null} onSelect={() => run(() => actions.addChild(id))}>
+        Add subtask
+      </MenuItem>
+      <MenuItem disabled={!target.canIndent} onSelect={() => run(() => actions.indent(id))}>
+        Indent
+      </MenuItem>
       <MenuItem disabled={target.row.depth === 0} onSelect={() => run(() => actions.outdent(id))}>
         Outdent
       </MenuItem>

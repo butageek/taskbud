@@ -119,15 +119,29 @@ func TestMoveReparentsAndRejectsCycles(t *testing.T) {
 	a := create(t, d, input("a"))
 	b := create(t, d, input("b"))
 	c := create(t, d, child("c", b.ID))
-	moved, err := d.MoveTask(models.MoveTaskInput{ID: b.ID, NewParentID: &a.ID})
+	var validation *models.ValidationError
+	// Moving a parent with subtasks under another task would create a second
+	// subtask level, so it is refused.
+	_, err := d.MoveTask(models.MoveTaskInput{ID: b.ID, NewParentID: &a.ID})
+	if !errors.As(err, &validation) {
+		t.Fatalf("moving a task with subtasks under another task: err = %v, want a validation error", err)
+	}
+	// A leaf subtask can move to another parent.
+	moved, err := d.MoveTask(models.MoveTaskInput{ID: c.ID, NewParentID: &a.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if moved.Task.ParentID == nil || *moved.Task.ParentID != a.ID {
 		t.Fatalf("moved.parentId = %v", moved.Task.ParentID)
 	}
+	// A subtask cannot become a parent: moving under c would nest two levels.
+	d2 := create(t, d, child("d", b.ID))
+	_, err = d.MoveTask(models.MoveTaskInput{ID: d2.ID, NewParentID: &c.ID})
+	if !errors.As(err, &validation) {
+		t.Fatalf("moving under a subtask: err = %v, want a validation error", err)
+	}
+	// Moving under a descendant is still refused as a cycle.
 	_, err = d.MoveTask(models.MoveTaskInput{ID: a.ID, NewParentID: &c.ID})
-	var validation *models.ValidationError
 	if !errors.As(err, &validation) {
 		t.Fatalf("moving under a descendant: err = %v, want a validation error", err)
 	}
@@ -142,6 +156,115 @@ func TestMoveReparentsAndRejectsCycles(t *testing.T) {
 	var notFound *models.NotFoundError
 	if !errors.As(err, &notFound) || notFound.ID != missing {
 		t.Fatalf("moving under a missing task: err = %v", err)
+	}
+}
+
+func TestSubtasksLimitedToOneLevel(t *testing.T) {
+	d := newDB(t)
+	parent := create(t, d, input("parent"))
+	childTask := create(t, d, child("child", parent.ID))
+	// A subtask cannot itself have subtasks, whether created or moved in.
+	_, err := d.CreateTask(child("grandchild", childTask.ID))
+	var validation *models.ValidationError
+	if !errors.As(err, &validation) {
+		t.Fatalf("creating a subtask under a subtask: err = %v, want a validation error", err)
+	}
+	other := create(t, d, input("other"))
+	_, err = d.MoveTask(models.MoveTaskInput{ID: other.ID, NewParentID: &childTask.ID})
+	if !errors.As(err, &validation) {
+		t.Fatalf("moving under a subtask: err = %v, want a validation error", err)
+	}
+	// Outdenting a subtask to the root and moving a root with its subtasks
+	// are both fine: neither creates a second level.
+	outdented, err := d.MoveTask(models.MoveTaskInput{ID: childTask.ID, NewParentID: nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outdented.Task.ParentID != nil {
+		t.Fatalf("outdented.parentId = %v, want nil", outdented.Task.ParentID)
+	}
+	if _, err := d.CreateTask(child("child2", other.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.MoveTask(models.MoveTaskInput{ID: other.ID, NewParentID: nil, AfterID: &parent.ID}); err != nil {
+		t.Fatalf("reordering a root with subtasks at the root: %v", err)
+	}
+}
+
+func TestSubtaskDatesRespectParentBounds(t *testing.T) {
+	d := newDB(t)
+	parentInput := input("parent")
+	parentInput.StartDate = ptr("2026-05-10")
+	parentInput.DueDate = ptr("2026-05-20")
+	parent := create(t, d, parentInput)
+
+	// A subtask may start on the parent's start date and be due on its due
+	// date, but not go outside that window.
+	boundary := child("boundary", parent.ID)
+	boundary.StartDate = ptr("2026-05-10")
+	boundary.DueDate = ptr("2026-05-20")
+	childTask := create(t, d, boundary)
+
+	var validation *models.ValidationError
+	tooEarly := child("too early", parent.ID)
+	tooEarly.StartDate = ptr("2026-05-09")
+	if _, err := d.CreateTask(tooEarly); !errors.As(err, &validation) {
+		t.Fatalf("subtask starting before parent: err = %v, want a validation error", err)
+	}
+	tooLate := child("too late", parent.ID)
+	tooLate.DueDate = ptr("2026-05-21")
+	if _, err := d.CreateTask(tooLate); !errors.As(err, &validation) {
+		t.Fatalf("subtask due after parent: err = %v, want a validation error", err)
+	}
+
+	// Updating a subtask outside the window is refused and changes nothing.
+	_, err := d.UpdateTask(childTask.ID, withStart("2026-05-09"))
+	if !errors.As(err, &validation) {
+		t.Fatalf("updating subtask start before parent: err = %v, want a validation error", err)
+	}
+	_, err = d.UpdateTask(childTask.ID, withDue("2026-05-21"))
+	if !errors.As(err, &validation) {
+		t.Fatalf("updating subtask due after parent: err = %v, want a validation error", err)
+	}
+	stored, err := d.GetTask(childTask.ID)
+	if err != nil || stored.StartDate == nil || *stored.StartDate != "2026-05-10" || stored.DueDate == nil || *stored.DueDate != "2026-05-20" {
+		t.Fatalf("refused date updates changed the subtask: %+v, %v", stored, err)
+	}
+
+	// Moving the parent's bounds inward past a subtask is refused too.
+	_, err = d.UpdateTask(parent.ID, withStart("2026-05-11"))
+	if !errors.As(err, &validation) {
+		t.Fatalf("parent start after subtask start: err = %v, want a validation error", err)
+	}
+	_, err = d.UpdateTask(parent.ID, withDue("2026-05-19"))
+	if !errors.As(err, &validation) {
+		t.Fatalf("parent due before subtask due: err = %v, want a validation error", err)
+	}
+
+	// Clearing a parent bound removes the constraint on that side.
+	var clearStart models.UpdateTaskInput
+	clearStart.StartDate = nullPatch[string]()
+	if _, err := d.UpdateTask(parent.ID, clearStart); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.UpdateTask(childTask.ID, withStart("2026-05-01")); err != nil {
+		t.Fatalf("subtask start after parent start was cleared: %v", err)
+	}
+
+	// Reparenting a task must respect the new parent's bounds.
+	mover := create(t, d, input("mover"))
+	if _, err := d.UpdateTask(mover.ID, withDue("2026-05-25")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = d.MoveTask(models.MoveTaskInput{ID: mover.ID, NewParentID: &parent.ID})
+	if !errors.As(err, &validation) {
+		t.Fatalf("moving a task due after its new parent: err = %v, want a validation error", err)
+	}
+	if _, err := d.UpdateTask(mover.ID, withDue("2026-05-20")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.MoveTask(models.MoveTaskInput{ID: mover.ID, NewParentID: &parent.ID}); err != nil {
+		t.Fatalf("moving a task within its new parent's dates: %v", err)
 	}
 }
 
@@ -499,21 +622,14 @@ func TestCompletionCascadesDownButNotUp(t *testing.T) {
 	parent := create(t, d, input("parent"))
 	a := create(t, d, child("a", parent.ID))
 	b := create(t, d, child("b", parent.ID))
-	aa := create(t, d, child("a.1", a.ID))
 
-	// Completing a closes its own subtree but not the parent: b is open.
+	// Completing one subtask leaves the parent open while its sibling is open.
 	r, err := d.UpdateTask(a.ID, set(models.StatusDone))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r.Task.Status != models.StatusDone {
 		t.Fatal("a should be done")
-	}
-	if got, _ := d.GetTask(aa.ID); got.Status != models.StatusDone {
-		t.Fatal("a.1 should be done with a")
-	}
-	if !changed(r.Changed, aa.ID) {
-		t.Fatalf("a.1 not in changed: %+v", r.Changed)
 	}
 	if got, _ := d.GetTask(parent.ID); got.Status != models.StatusTodo {
 		t.Fatal("parent should stay open while b is")
@@ -538,7 +654,7 @@ func TestCompletionCascadesDownButNotUp(t *testing.T) {
 	if _, err := d.UpdateTask(parent.ID, set(models.StatusDone)); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{a.ID, b.ID, aa.ID} {
+	for _, id := range []string{a.ID, b.ID} {
 		if got, _ := d.GetTask(id); got.Status != models.StatusDone {
 			t.Fatalf("%s should be done", id)
 		}
@@ -753,5 +869,11 @@ func nullPatch[T any]() models.Patch[T] { return models.NullPatch[T]() }
 func withDue(s string) models.UpdateTaskInput {
 	var in models.UpdateTaskInput
 	in.DueDate = patchOfString(s)
+	return in
+}
+
+func withStart(s string) models.UpdateTaskInput {
+	var in models.UpdateTaskInput
+	in.StartDate = patchOfString(s)
 	return in
 }

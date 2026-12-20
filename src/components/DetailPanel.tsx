@@ -4,6 +4,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-
 import { CSS } from "@dnd-kit/utilities";
 import { CornerUpLeft, GripVertical, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { canHaveSubtasks, dateBounds } from "../lib/constraints";
 import { formatDue, formatTimestamp } from "../lib/dates";
 import {
   PRIORITIES,
@@ -222,6 +223,9 @@ export function DetailPanel() {
   }, [task?.parentId, byId]);
 
   const kids = task ? (childrenOf[task.id] ?? []) : [];
+  const parentTask = task?.parentId ? byId[task.parentId] : undefined;
+  const childTasks = kids.map((id) => byId[id]).filter((t): t is Task => Boolean(t));
+  const bounds = dateBounds(parentTask, childTasks);
   const onDelete = () => {
     if (!task) return;
     if (kids.length > 0) {
@@ -373,7 +377,12 @@ export function DetailPanel() {
               </Select>
 
               <span className="text-ink-2">Due date</span>
-              <DatePicker value={task.dueDate} onChange={(iso) => void update(task.id, { dueDate: iso })}>
+              <DatePicker
+                value={task.dueDate}
+                min={bounds.dueMin}
+                max={bounds.dueMax}
+                onChange={(iso) => void update(task.id, { dueDate: iso })}
+              >
                 <button
                   type="button"
                   className={cn(
@@ -386,7 +395,12 @@ export function DetailPanel() {
               </DatePicker>
 
               <span className="text-ink-2">Start date</span>
-              <DatePicker value={task.startDate} onChange={(iso) => void update(task.id, { startDate: iso })}>
+              <DatePicker
+                value={task.startDate}
+                min={bounds.startMin}
+                max={bounds.startMax}
+                onChange={(iso) => void update(task.id, { startDate: iso })}
+              >
                 <button
                   type="button"
                   className={cn(
@@ -413,7 +427,7 @@ export function DetailPanel() {
               />
             </section>
 
-            <Subtasks task={task} />
+            {canHaveSubtasks(task) ? <Subtasks task={task} /> : null}
           </div>
 
           <footer className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-2 text-[11px] text-muted">

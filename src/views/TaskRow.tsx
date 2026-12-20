@@ -89,6 +89,8 @@ export const TaskRow = ({
   const progress = useChildProgress(isDraft ? null : task.id);
   const done = task.status === "done";
   const padLeft = BASE + row.depth * INDENT;
+  const mayHaveSubtasks = task.parentId === null;
+  const canIndent = mayHaveSubtasks && progress.total === 0;
 
   // The whole row drags, but controls keep their own pointer behaviour (click a
   // checkbox, collapse, open a menu) — a drag only starts from the row itself.
@@ -279,18 +281,20 @@ export const TaskRow = ({
             isDraggingHandle && "opacity-100",
           )}
         >
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              actions.addChild(task.id);
-            }}
-            className="focus-ring flex size-6 items-center justify-center rounded text-muted hover:bg-active hover:text-ink"
-            aria-label="Add subtask (Shift+Enter)"
-            title="Add subtask · Shift+Enter"
-          >
-            <Plus className="size-3.5" />
-          </button>
+          {mayHaveSubtasks ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                actions.addChild(task.id);
+              }}
+              className="focus-ring flex size-6 items-center justify-center rounded text-muted hover:bg-active hover:text-ink"
+              aria-label="Add subtask (Shift+Enter)"
+              title="Add subtask · Shift+Enter"
+            >
+              <Plus className="size-3.5" />
+            </button>
+          ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
@@ -304,8 +308,12 @@ export const TaskRow = ({
             </DropdownMenuTrigger>
             <DropdownContent align="end" onClick={(e) => e.stopPropagation()}>
               <DropdownItem onSelect={() => actions.addBelow(task.id)}>Add task below</DropdownItem>
-              <DropdownItem onSelect={() => actions.addChild(task.id)}>Add subtask</DropdownItem>
-              <DropdownItem onSelect={() => actions.indent(task.id)}>Indent</DropdownItem>
+              <DropdownItem disabled={!mayHaveSubtasks} onSelect={() => actions.addChild(task.id)}>
+                Add subtask
+              </DropdownItem>
+              <DropdownItem disabled={!canIndent} onSelect={() => actions.indent(task.id)}>
+                Indent
+              </DropdownItem>
               <DropdownItem onSelect={() => actions.outdent(task.id)} disabled={row.depth === 0}>
                 Outdent
               </DropdownItem>
