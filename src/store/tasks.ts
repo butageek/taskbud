@@ -100,6 +100,123 @@ function descendantsOf(id: string, children: Record<string, string[]>): string[]
   return out;
 }
 
+// ------------------------------------------------------- mutation queue
+// Every write RPC (create/update/remove/move) runs on its own Go goroutine,
+// so firing them back-to-back lets them commit out of order in SQLite, and
+// lets a slow older reply overwrite (or resurrect) newer optimistic state.
+// Writes are therefore serialized through this FIFO queue: optimistic edits
+// still land synchronously at call time, but no RPC starts until every
+// earlier-submitted RPC (and its reconciliation) has settled. A failure
+// settles its slot and the queue moves on.
+let mutationChain: Promise<void> = Promise.resolve();
+const mutationLatest = new Map<string, number>();
+const mutationPending = new Map<string, number>();
+let mutationSeq = 0;
+
+function enqueueMutation<T>(fn: () => Promise<T>): Promise<T> {
+  const result = mutationChain.then(fn, fn);
+  mutationChain = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+/** Registers a mutation for ids at submission time; returns its token. */
+function beginMutation(ids: Iterable<string>): number {
+  const token = ++mutationSeq;
+  for (const id of new Set(ids)) {
+    mutationLatest.set(id, token);
+    mutationPending.set(id, (mutationPending.get(id) ?? 0) + 1);
+  }
+  return token;
+}
+
+function endMutation(ids: Iterable<string>): void {
+  for (const id of new Set(ids)) {
+    const n = (mutationPending.get(id) ?? 0) - 1;
+    if (n <= 0) mutationPending.delete(id);
+    else mutationPending.set(id, n);
+  }
+}
+
+/**
+ * Whether a server snapshot for `id` must not be applied: with a token, when
+ * a newer mutation was submitted after it; without one (external events),
+ * whenever a local mutation for the task is still queued or in flight, so
+ * the optimistic state stays ahead of the snapshot.
+ */
+function isStaleMutation(id: string, token: number | undefined): boolean {
+  if (token === undefined) return (mutationPending.get(id) ?? 0) > 0;
+  return mutationLatest.get(id) !== token;
+}
+
+function ancestorIds(byId: Record<string, Task>, parentId: string | null): string[] {
+  const out: string[] = [];
+  let cur = parentId;
+  let guard = 0;
+  while (cur && guard < 10_000) {
+    guard++;
+    out.push(cur);
+    cur = byId[cur]?.parentId ?? null;
+  }
+  return out;
+}
+
+/**
+ * Applies a server TaskResult to a snapshot, skipping any task a newer local
+ * mutation has superseded (and always skipping the result task's own entry
+ * in keyUpdates: the task carries its real destination key, a rebalance
+ * entry for it would be the stale pre-move slot).
+ */
+function reconcileTaskResult(
+  byId: Record<string, Task>,
+  children: Record<string, string[]>,
+  r: TaskResult,
+  token: number | undefined,
+): { byId: Record<string, Task>; children: Record<string, string[]>; reopened: string[] } {
+  const mainStale = isStaleMutation(r.task.id, token);
+  const nextById = { ...byId };
+  if (!mainStale) nextById[r.task.id] = r.task;
+  // Reopened ancestors (open task added under a done parent) land with the
+  // result, so the tree never shows a done parent over an open subtask.
+  const reopened: string[] = [];
+  for (const t of r.changed) {
+    if (isStaleMutation(t.id, token)) continue;
+    const was = byId[t.id];
+    if (was && was.status === "done" && t.status !== "done" && (children[t.id]?.length ?? 0) > 0) {
+      reopened.push(t.id);
+    }
+    nextById[t.id] = t;
+  }
+  const nextChildren = { ...children };
+  if (!mainStale) {
+    const prev = byId[r.task.id];
+    const oldKey = prev ? keyOf(prev.parentId) : keyOf(r.task.parentId);
+    const newKey = keyOf(r.task.parentId);
+    if (oldKey !== newKey) {
+      nextChildren[oldKey] = (nextChildren[oldKey] ?? []).filter((id) => id !== r.task.id);
+      nextChildren[newKey] = insertSorted(nextChildren[newKey] ?? [], r.task.id, nextById);
+    } else {
+      const list = (nextChildren[newKey] ?? []).filter((id) => id !== r.task.id);
+      nextChildren[newKey] = insertSorted(list, r.task.id, nextById);
+    }
+  }
+  if (r.keyUpdates.length) {
+    const touched = new Set<string>();
+    for (const u of r.keyUpdates) {
+      if (u.id === r.task.id || isStaleMutation(u.id, token)) continue;
+      const t = nextById[u.id];
+      if (t && t.orderKey !== u.orderKey) {
+        nextById[u.id] = { ...t, orderKey: u.orderKey };
+        touched.add(keyOf(t.parentId));
+      }
+    }
+    for (const k of touched) nextChildren[k] = sortSiblings(nextChildren[k] ?? [], nextById);
+  }
+  return { byId: nextById, children: nextChildren, reopened };
+}
+
 export const useTasks = create<TasksState>((set, get) => ({
   byId: {},
   children: {},
@@ -107,10 +224,26 @@ export const useTasks = create<TasksState>((set, get) => ({
 
   async load() {
     const tasks = await api.listTasks(false);
+    // Tasks with a mutation still queued/in flight keep their local
+    // optimistic version: this snapshot predates their RPC, so applying it
+    // wholesale would revert the edit (or resurrect a pending delete).
+    // Their queued RPC reconciles them when it settles.
+    const local = get().byId;
+    const pending = (id: string) => (mutationPending.get(id) ?? 0) > 0;
     const byId: Record<string, Task> = {};
-    const children: Record<string, string[]> = {};
     for (const t of tasks) {
-      byId[t.id] = t;
+      const localTask = local[t.id];
+      if (pending(t.id)) {
+        if (localTask) byId[t.id] = localTask;
+      } else {
+        byId[t.id] = t;
+      }
+    }
+    for (const t of Object.values(local)) {
+      if (pending(t.id) && !byId[t.id]) byId[t.id] = t;
+    }
+    const children: Record<string, string[]> = {};
+    for (const t of Object.values(byId)) {
       const k = keyOf(t.parentId);
       let list = children[k];
       if (!list) {
@@ -124,7 +257,7 @@ export const useTasks = create<TasksState>((set, get) => ({
     // Completed parents start collapsed. An explicit expand/collapse choice is
     // kept, and this also tidies trees completed before this behaviour existed.
     const collapsed = useUi.getState().collapsed;
-    const doneParents = tasks
+    const doneParents = Object.values(byId)
       .filter(
         (t) => t.status === "done" && (children[t.id]?.length ?? 0) > 0 && collapsed[t.id] === undefined,
       )
@@ -138,6 +271,7 @@ export const useTasks = create<TasksState>((set, get) => ({
     const next = { ...byId };
     const touched = new Set<string>();
     for (const u of updates) {
+      if (isStaleMutation(u.id, undefined)) continue;
       const t = next[u.id];
       if (t && t.orderKey !== u.orderKey) {
         next[u.id] = { ...t, orderKey: u.orderKey };
@@ -150,41 +284,10 @@ export const useTasks = create<TasksState>((set, get) => ({
   },
 
   applyResult(r) {
-    const { byId, children } = get();
-    const prev = byId[r.task.id];
-    const nextById = { ...byId, [r.task.id]: r.task };
-    // Reopened ancestors (open task added under a done parent) land with the
-    // result, so the tree never shows a done parent over an open subtask.
-    const reopened: string[] = [];
-    for (const t of r.changed) {
-      const was = byId[t.id];
-      if (was && was.status === "done" && t.status !== "done" && (children[t.id]?.length ?? 0) > 0) {
-        reopened.push(t.id);
-      }
-      nextById[t.id] = t;
-    }
-    const nextChildren = { ...children };
-    const oldKey = prev ? keyOf(prev.parentId) : keyOf(r.task.parentId);
-    const newKey = keyOf(r.task.parentId);
-    if (oldKey !== newKey) {
-      nextChildren[oldKey] = (nextChildren[oldKey] ?? []).filter((id) => id !== r.task.id);
-      nextChildren[newKey] = insertSorted(nextChildren[newKey] ?? [], r.task.id, nextById);
-    } else {
-      const list = (nextChildren[newKey] ?? []).filter((id) => id !== r.task.id);
-      nextChildren[newKey] = insertSorted(list, r.task.id, nextById);
-    }
-    if (r.keyUpdates.length) {
-      const touched = new Set<string>();
-      for (const u of r.keyUpdates) {
-        const t = nextById[u.id];
-        if (t && t.orderKey !== u.orderKey) {
-          nextById[u.id] = { ...t, orderKey: u.orderKey };
-          touched.add(keyOf(t.parentId));
-        }
-      }
-      for (const k of touched) nextChildren[k] = sortSiblings(nextChildren[k] ?? [], nextById);
-    }
-    set({ byId: nextById, children: nextChildren });
+    // External results (another window's create) carry no local token:
+    // tasks with a local mutation in flight keep their optimistic state.
+    const { byId, children, reopened } = reconcileTaskResult(get().byId, get().children, r, undefined);
+    set({ byId, children });
     if (reopened.length) useUi.getState().setCollapsed(reopened, false);
   },
 
@@ -221,6 +324,8 @@ export const useTasks = create<TasksState>((set, get) => ({
       updatedAt: now,
       completedAt: input.status === "done" ? now : null,
     };
+    const affected = [id, ...ancestorIds(byId, parentId)];
+    const token = beginMutation(affected);
     const reopened: string[] = [];
     set((s) => {
       const nextById = { ...s.byId, [id]: optimistic };
@@ -236,26 +341,39 @@ export const useTasks = create<TasksState>((set, get) => ({
       };
     });
     if (reopened.length) useUi.getState().setCollapsed(reopened, false);
-    try {
-      const result = await api.createTask({ ...input, id, orderKey });
-      get().applyResult(result);
-      return result.task;
-    } catch (e) {
-      if (reopened.length) {
-        void get().load();
-      } else {
+    const optimisticById = get().byId;
+    return enqueueMutation(async () => {
+      try {
+        const result = await api.createTask({ ...input, id, orderKey });
+        const reconciled = reconcileTaskResult(get().byId, get().children, result, token);
+        set({ byId: reconciled.byId, children: reconciled.children });
+        if (reconciled.reopened.length) useUi.getState().setCollapsed(reconciled.reopened, false);
+        return result.task;
+      } catch (e) {
+        // The server never created the task: drop the optimistic insert
+        // (newer edits to it will fail against the server themselves and
+        // must not resurrect it) and undo any ancestor reopening that is
+        // still exactly the object this create produced.
         set((s) => {
-          const byId = { ...s.byId };
-          delete byId[id];
-          const children = {
-            ...s.children,
-            [parentKey]: (s.children[parentKey] ?? []).filter((x) => x !== id),
-          };
-          return { byId, children };
+          const rolled = { ...s.byId };
+          delete rolled[id];
+          for (const aid of affected) {
+            if (aid === id || isStaleMutation(aid, token)) continue;
+            if (rolled[aid] === optimisticById[aid] && byId[aid]) rolled[aid] = byId[aid];
+          }
+          const children = { ...s.children };
+          const curKey = keyOf(s.byId[id]?.parentId ?? parentId);
+          children[curKey] = (children[curKey] ?? []).filter((x) => x !== id);
+          if (curKey !== parentKey) {
+            children[parentKey] = (children[parentKey] ?? []).filter((x) => x !== id);
+          }
+          return { byId: rolled, children };
         });
+        throw e;
+      } finally {
+        endMutation(affected);
       }
-      throw e;
-    }
+    });
   },
 
   async update(id, patch) {
@@ -280,47 +398,65 @@ export const useTasks = create<TasksState>((set, get) => ({
 
     // Apply the full tree completion cascade and collapse/reopen in one frame so
     // animations never see a half-updated tree before the IPC reply lands.
-    const cascade = applyStatusCascade(get().byId, get().children, id, prev.status, next, now);
-    const cascaded = cascade.newlyDoneParents.length > 0 || cascade.reopenedParents.length > 0;
-    const statusChanged = next.status !== prev.status;
+    const prevById = get().byId;
+    const cascade = applyStatusCascade(prevById, get().children, id, prev.status, next, now);
+    const affected = Object.keys(cascade.byId).filter((aid) => cascade.byId[aid] !== prevById[aid]);
+    const token = beginMutation(affected);
     set({ byId: cascade.byId });
     if (cascade.newlyDoneParents.length) useUi.getState().setCollapsed(cascade.newlyDoneParents, true);
     if (cascade.reopenedParents.length) useUi.getState().setCollapsed(cascade.reopenedParents, false);
 
-    try {
-      const saved = await api.updateTask(id, patch);
-      const before = get().byId;
-      set((s) => {
-        const byId = { ...s.byId, [saved.task.id]: saved.task };
-        // Reconcile canonical timestamps and any server-side cascade rows.
-        for (const t of saved.changed) byId[t.id] = t;
-        return { byId };
-      });
-      // Reconcile collapse state if the server touched a parent we did not
-      // already handle optimistically.
-      const tree = get().children;
-      const newlyDone: string[] = [];
-      const reopened: string[] = [];
-      for (const t of saved.changed) {
-        const was = before[t.id];
-        if (!was || (tree[t.id]?.length ?? 0) === 0) continue;
-        if (was.status !== "done" && t.status === "done") newlyDone.push(t.id);
-        else if (was.status === "done" && t.status !== "done") reopened.push(t.id);
+    return enqueueMutation(async () => {
+      try {
+        const saved = await api.updateTask(id, patch);
+        const before = get().byId;
+        set((s) => {
+          const byId = { ...s.byId };
+          // Reconcile canonical timestamps and server-side cascade rows,
+          // but never over a newer optimistic mutation of the same task
+          // (a queued delete must not be resurrected by this reply).
+          if (!isStaleMutation(saved.task.id, token)) byId[saved.task.id] = saved.task;
+          for (const t of saved.changed) {
+            if (!isStaleMutation(t.id, token)) byId[t.id] = t;
+          }
+          return { byId };
+        });
+        // Reconcile collapse state if the server touched a parent we did not
+        // already handle optimistically.
+        const tree = get().children;
+        const newlyDone: string[] = [];
+        const reopened: string[] = [];
+        for (const t of saved.changed) {
+          if (isStaleMutation(t.id, token)) continue;
+          const was = before[t.id];
+          if (!was || (tree[t.id]?.length ?? 0) === 0) continue;
+          if (was.status !== "done" && t.status === "done") newlyDone.push(t.id);
+          else if (was.status === "done" && t.status !== "done") reopened.push(t.id);
+        }
+        if (newlyDone.length) useUi.getState().setCollapsed(newlyDone, true);
+        if (reopened.length) useUi.getState().setCollapsed(reopened, false);
+        return saved.task;
+      } catch (e) {
+        // Restore each cascaded row this update still owns (its object is
+        // untouched and no newer mutation superseded it); newer optimistic
+        // edits keep their state and settle with their own queued RPC.
+        set((s) => {
+          const byId = { ...s.byId };
+          let restored = false;
+          for (const aid of affected) {
+            if (isStaleMutation(aid, token)) continue;
+            if (byId[aid] !== cascade.byId[aid]) continue;
+            if (prevById[aid]) byId[aid] = prevById[aid];
+            else delete byId[aid];
+            restored = true;
+          }
+          return restored ? { byId } : s;
+        });
+        throw e;
+      } finally {
+        endMutation(affected);
       }
-      if (newlyDone.length) useUi.getState().setCollapsed(newlyDone, true);
-      if (reopened.length) useUi.getState().setCollapsed(reopened, false);
-
-      return saved.task;
-    } catch (e) {
-      // Reload when a cascade touched multiple rows, or restore `prev` if no
-      // newer optimistic update superseded `next`.
-      if (!statusChanged && !cascaded && get().byId[id] === next) {
-        set((s) => ({ byId: { ...s.byId, [id]: prev } }));
-      } else {
-        void get().load();
-      }
-      throw e;
-    }
+    });
   },
 
   async remove(id) {
@@ -329,6 +465,7 @@ export const useTasks = create<TasksState>((set, get) => ({
     const ids = descendantsOf(id, children);
     const parentId = byId[id]?.parentId ?? null;
     const parentKey = keyOf(parentId);
+    const token = beginMutation(ids);
     set((s) => {
       const nb = { ...s.byId };
       for (const x of ids) delete nb[x];
@@ -337,12 +474,35 @@ export const useTasks = create<TasksState>((set, get) => ({
       for (const x of ids) delete nc[x];
       return { byId: nb, children: nc };
     });
-    try {
-      return await api.deleteTask(id);
-    } catch (e) {
-      void get().load();
-      throw e;
-    }
+    return enqueueMutation(async () => {
+      try {
+        // A success needs no local work: the optimistic removal stands,
+        // and if a newer mutation recreated the id its object stays put.
+        return await api.deleteTask(id);
+      } catch (e) {
+        // Restore the removed subtree rows no newer mutation superseded,
+        // merging sibling lists instead of overwriting newer edits.
+        set((s) => {
+          const nb = { ...s.byId };
+          for (const aid of ids) {
+            if (!isStaleMutation(aid, token) && byId[aid] && !nb[aid]) nb[aid] = byId[aid];
+          }
+          const nc = { ...s.children };
+          for (const k of [parentKey, ...ids]) {
+            const prevList = children[k] ?? [];
+            const merged = new Set<string>();
+            for (const x of prevList) if (nb[x]) merged.add(x);
+            for (const x of nc[k] ?? []) if (nb[x]) merged.add(x);
+            if (merged.size) nc[k] = sortSiblings([...merged], nb);
+            else delete nc[k];
+          }
+          return { byId: nb, children: nc };
+        });
+        throw e;
+      } finally {
+        endMutation(ids);
+      }
+    });
   },
 
   async move(input) {
@@ -362,6 +522,10 @@ export const useTasks = create<TasksState>((set, get) => ({
     } catch {
       orderKey = undefined;
     }
+    const affected = [input.id, ...ancestorIds(byId, newParentId)];
+    const token = beginMutation(affected);
+    const prevById = byId;
+    let optimisticMoved: Task | undefined;
     if (orderKey) {
       const now = nowIso();
       const reopened: string[] = [];
@@ -372,6 +536,7 @@ export const useTasks = create<TasksState>((set, get) => ({
           orderKey: orderKey as string,
           updatedAt: now,
         };
+        optimisticMoved = moved;
         const nb = { ...s.byId, [input.id]: moved };
         if (moved.status !== "done") {
           reopenDoneAncestors(nb, newParentId, now, reopened);
@@ -387,19 +552,55 @@ export const useTasks = create<TasksState>((set, get) => ({
       });
       if (reopened.length) useUi.getState().setCollapsed(reopened, false);
     }
-    try {
-      const result = await api.moveTask({
-        ...input,
-        beforeId: input.beforeId ?? null,
-        afterId: input.afterId ?? null,
-      });
-      get().applyResult(result);
-    } catch (e) {
-      // Reload from SQLite instead of restoring a stale full-store snapshot
-      // that could wipe out concurrent mutations.
-      void get().load();
-      throw e;
-    }
+    const optimisticById = get().byId;
+    return enqueueMutation(async () => {
+      try {
+        const result = await api.moveTask({
+          ...input,
+          beforeId: input.beforeId ?? null,
+          afterId: input.afterId ?? null,
+        });
+        const reconciled = reconcileTaskResult(get().byId, get().children, result, token);
+        set({ byId: reconciled.byId, children: reconciled.children });
+        if (reconciled.reopened.length) useUi.getState().setCollapsed(reconciled.reopened, false);
+      } catch (e) {
+        // Put the task back only when this move still owns its optimistic
+        // object; a newer mutation's placement stands and settles itself.
+        set((s) => {
+          const nb = { ...s.byId };
+          let changed = false;
+          const stillOurs =
+            !isStaleMutation(input.id, token) &&
+            (optimisticMoved ? s.byId[input.id] === optimisticMoved : s.byId[input.id] === task);
+          if (stillOurs) {
+            nb[input.id] = task;
+            changed = true;
+          }
+          for (const aid of affected) {
+            if (aid === input.id || isStaleMutation(aid, token)) continue;
+            if (s.byId[aid] === optimisticById[aid] && prevById[aid]) {
+              nb[aid] = prevById[aid];
+              changed = true;
+            }
+          }
+          if (!changed) return s;
+          const nc = { ...s.children };
+          if (stillOurs) {
+            const curKey = keyOf(s.byId[input.id]?.parentId ?? task.parentId);
+            nc[curKey] = (nc[curKey] ?? []).filter((x) => x !== input.id);
+            const restored = [...new Set([...(nc[oldParentKey] ?? []), input.id])];
+            nc[oldParentKey] = sortSiblings(
+              restored.filter((x) => nb[x]),
+              nb,
+            );
+          }
+          return { byId: nb, children: nc };
+        });
+        throw e;
+      } finally {
+        endMutation(affected);
+      }
+    });
   },
 }));
 

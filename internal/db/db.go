@@ -818,7 +818,16 @@ func resolveKey(c q, parentID, exclude, afterID, beforeID, clientKey *string, ke
 	if err != nil {
 		return "", err
 	}
-	*keyUpdates = append(*keyUpdates, fresh...)
+	// The moved task (when excluded) is renumbered at its old slot by the
+	// rebalance, but MoveTask writes its real destination key itself.
+	// Reporting the stale slot key for it would revert its order when the
+	// client applies KeyUpdates after the task.
+	for _, u := range fresh {
+		if exclude != nil && u.ID == *exclude {
+			continue
+		}
+		*keyUpdates = append(*keyUpdates, u)
+	}
 	rebalanced := make([]sibling, len(fresh))
 	for i, u := range fresh {
 		rebalanced[i] = sibling{id: u.ID, key: u.OrderKey}

@@ -373,6 +373,51 @@ func TestSingleAnchorBeforeAndAfterRespectNeighbours(t *testing.T) {
 	}
 }
 
+func TestSameParentMoveRebalanceExcludesMovedTaskFromKeyUpdates(t *testing.T) {
+	d := newDB(t)
+	a := create(t, d, input("a"))
+	b := create(t, d, input("b"))
+	c := create(t, d, input("c"))
+	// Adjacent long keys: Between(a, b) would exceed MaxKeyLen, so moving c
+	// between them rebalances the sibling list first.
+	keyA := repeat("U", ordering.MaxKeyLen+1)
+	keyB := keyA + "U"
+	for id, key := range map[string]string{a.ID: keyA, b.ID: keyB} {
+		if _, err := d.store.Exec("UPDATE tasks SET order_key = ?1 WHERE id = ?2", key, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := d.MoveTask(models.MoveTaskInput{ID: c.ID, AfterID: &a.ID, BeforeID: &b.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range res.KeyUpdates {
+		if u.ID == c.ID {
+			t.Fatalf("KeyUpdates contains the moved task with stale key %q; result task key is %q", u.OrderKey, res.Task.OrderKey)
+		}
+	}
+	stored, err := d.GetTask(c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.OrderKey != res.Task.OrderKey {
+		t.Fatalf("stored key %q != returned key %q", stored.OrderKey, res.Task.OrderKey)
+	}
+	// The siblings' rebalanced keys are reported and match SQLite.
+	for _, u := range res.KeyUpdates {
+		sibling, err := d.GetTask(u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sibling.OrderKey != u.OrderKey {
+			t.Fatalf("sibling %s: KeyUpdate %q != stored %q", u.ID, u.OrderKey, sibling.OrderKey)
+		}
+	}
+	if got := titles(t, d, nil); len(got) != 3 || got[0] != "a" || got[1] != "c" || got[2] != "b" {
+		t.Fatalf("titles = %v, want [a c b]", got)
+	}
+}
+
 func TestOverlongClientKeyTriggersRebalance(t *testing.T) {
 	d := newDB(t)
 	create(t, d, input("a"))
