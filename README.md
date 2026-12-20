@@ -16,7 +16,11 @@ views — both projections of one tree.
   friday`, `Renew lease in 2 weeks`, `Pay taxes apr 15`.
 - **Hierarchical list** — virtualized (thousands of rows), inline editing, Enter/Shift+Enter to add
   siblings/subtasks, Tab/Shift+Tab to indent/outdent, drag any row to reorder or nest — drag it
-  right to indent under the row above, left to outdent.
+  right to indent under the row above, left to outdent. Subtasks are one level deep.
+- **Subtask rules** — subtasks cannot have subtasks, and their dates stay inside their parent's
+  window: a subtask cannot start before its parent's start date or be due after its parent's due
+  date. The list, detail panel, drag-and-drop, and date picker prevent invalid changes, and the
+  database enforces the same rules on create, update, and move.
 - **Tree-aware completion** — a parent row shows its subtask progress; completing a parent
   completes its whole subtree, while finishing every subtask leaves the parent open to check off
   explicitly. Fully completed task trees collect in a collapsible **Completed** section at the
@@ -48,7 +52,7 @@ main.go               the exe: --quit without ever opening a window, the single-
 internal/app/         the shell: the service the webview calls (service.go), window, tray, hotkey,
                       updater and installer (update.go), tracing
   internal/ordering/  fractional ordering keys (LexoRank-style) + rebalancing
-  internal/db/        SQLite schema, FTS5 triggers, CRUD, move/cycle checks, auto-rebalance
+  internal/db/        SQLite schema, FTS5 triggers, CRUD, move/cycle checks, subtask depth/date rules, auto-rebalance
   internal/models/    Task, the inputs (the tri-state patch), the results
   internal/update/    update check: release-tag parsing, version compare, states (pure, unit-tested)
   internal/settings/  settings.json (non-secret)
@@ -62,6 +66,7 @@ scripts/build-exe.mjs the release build: the UI, the resources, then `go build` 
 src/                  React app
   lib/api.ts          the bridge to Go: every call the stores make, over mygo's runtime
   lib/ordering.ts     TS port of internal/ordering (optimistic inserts), shares test vectors with it
+  lib/constraints.ts  one-subtask-level and parent date bounds, mirroring the DB rules
   lib/hotkey.ts       records the quick-capture accelerator from a key press
   lib/nl.ts           natural-language parser for quick capture
   store/tasks.ts      normalized store (byId + children) with optimistic create/update/delete/move
@@ -81,6 +86,15 @@ neighbours writes exactly one row. Invariants: no trailing `0`, no key is a pref
 The frontend computes keys for optimistic inserts; the backend accepts a client key only when it
 is canonical and really between the neighbours, otherwise it recomputes. Lists whose keys grow past
 12 characters (a few hundred appends/prepends) are rebalanced transparently.
+
+### Subtask rules
+
+Taskbud keeps the tree one subtask level deep: top-level tasks may have subtasks, but a subtask
+cannot have subtasks. A subtask's start date (when set) cannot be earlier than its parent's start
+date, and its due date (when set) cannot be later than its parent's due date; clearing a parent
+date removes that bound. The Go database enforces these rules on create, update, and move
+(including updating a parent against its existing subtasks), the store rejects invalid optimistic
+mutations, and the UI disables invalid nesting, drop targets, and date choices.
 
 ## Install (Windows, no admin)
 
@@ -157,8 +171,8 @@ collapsed rows, the theme) in `%LOCALAPPDATA%\dev.taskbud.app\EBWebView`.
 | Anywhere | `Ctrl+1/2` | List / Board |
 | Anywhere | `Ctrl+B` · `Ctrl+,` · `Ctrl+/` | Sidebar · Settings · Help |
 | List | `↑ ↓` | Move between tasks |
-| List | `Enter` · `Shift+Enter` | New task below · new subtask |
-| List | `Tab` · `Shift+Tab` | Indent · Outdent |
+| List | `Enter` · `Shift+Enter` | New task below · new subtask (top-level tasks only) |
+| List | `Tab` · `Shift+Tab` | Indent one level · Outdent |
 | List | `←` `→` | Collapse/expand, jump to parent |
 | List | `Space` · `Shift+click` | Toggle done · cycle status |
 | List | `A–Z` · `Backspace` | Rename · delete |

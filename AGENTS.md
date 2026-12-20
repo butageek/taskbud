@@ -6,8 +6,8 @@ work on the code: what to run, what the owner's workflow is, and which rules are
 
 ## What this is
 
-Taskbud — a Windows desktop app for hierarchical todos (Go 1.27 + React 19 on
-[mygo](https://github.com/egoist/mygo), which shows the UI in WebView2): quick capture,
+Taskbud — a Windows desktop app for hierarchical todos with one subtask level (Go 1.27 + React 19
+on [mygo](https://github.com/egoist/mygo), which shows the UI in WebView2): quick capture,
 list and board views over one tree. Phase one is Windows-only. The domain (`internal/`)
 and the UI (`src/`) are kept platform-independent on purpose; only the `_windows.go` file (the
 installer) and the desktop glue in `internal/app/run.go` are Windows-bound.
@@ -36,7 +36,7 @@ Everything below runs in WSL. CI runs the same things — run them before pushin
 |---|---|
 | `npm ci` | Install exactly what `package-lock.json` says (Node 22.12+, CI uses 24) |
 | `npm run check` | Biome (lint + format) on `src/`, then `tsc --noEmit`. Infos are tolerated; errors are not |
-| `npm test` | TS unit tests (`node --test`, `src/**/*.test.ts`): ordering parity, NL parser, hotkey recorder, store |
+| `npm test` | TS unit tests (`node --test`, `src/**/*.test.ts`): ordering parity, constraints, NL parser, hotkey recorder, store |
 | `npm run build` | Typecheck + Vite bundle into `dist/`. **Run it first**: `main.go` embeds `dist/`, so the root Go package does not compile without it |
 | `go vet ./...` · `GOOS=windows GOARCH=amd64 go vet ./...` | Lint every package for Linux, and again for Windows, which compiles the Windows-only files |
 | `go test ./...` | Go unit tests: ordering, db/FTS5, models, settings, hotkey, update, the shell's service and updater |
@@ -58,8 +58,9 @@ internal/      the domain packages:
                ordering, db (SQLite + FTS5), models (the tri-state patch), settings,
                update (the pure half), hotkey (accelerator syntax), app (the shell: the service the
                webview calls, window, tray, hotkey, updater + installer, trace)
-src/           React app: lib/ (ordering port, NL parser, api bridge, hotkey recorder), store/
-               (Zustand, FIFO-serialized optimistic mutations), views/, components/
+src/           React app: lib/ (ordering port, subtask/date constraints, NL parser, api bridge,
+               hotkey recorder), store/ (Zustand, FIFO-serialized optimistic mutations),
+               views/, components/
 scripts/       make-icon.mjs — the app icon drawn in code (zero dependencies, by design);
                winres.mjs — the exe's Windows resources; build-exe.mjs — the release build
 icons/         generated: icon.ico (the exe's icon) and tray.png
@@ -195,6 +196,15 @@ Rules:
 - **The WebView2 Runtime is a prerequisite, and its absence is reported.** `mygo.NewWindow` panics
   without a webview; `internal/app/run.go` asks `mygo.WebViewAvailable()` first and tells the user
   where the runtime comes from instead.
+- **Subtasks stay one level deep and inside their parent's date window.** A subtask cannot have
+  subtasks, a task with subtasks cannot be nested under another task, a subtask's start date cannot
+  precede its parent's start date, and a subtask's due date cannot fall after its parent's due
+  date (missing dates impose no bound). `internal/db/db.go` is authoritative
+  (`validateParent`, `validateSubtaskDates`, applied on create, update—both the subtask and its
+  children—and move); `src/store/tasks.ts` rejects invalid optimistic mutations; and the UI
+  disables invalid nesting/indent/drop targets and date choices via `src/lib/constraints.ts`,
+  `ListView`, `TaskRow`, `DetailPanel`, `TaskContextMenu`, and `DatePicker`. Keep the three layers
+  in sync and covered by `internal/db/db_test.go` and `src/lib/constraints.test.ts`.
 - **Desktop shell lifecycle invariants (`internal/app/`).** Keep three mygo constraints intact:
   1. Closing the main window with `CloseToTray` off (or no tray) must call `mygo.App.Quit()` —
      the hidden quick-capture window stays alive, so mygo's last-window-closed hook never fires
