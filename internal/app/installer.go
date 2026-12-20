@@ -17,10 +17,14 @@ const InstallerURL = "https://raw.githubusercontent.com/butageek/taskbud/main/to
 // `irm … | iex`, because `iex` cannot run a script with a `param()` block
 // under Windows PowerShell 5.1 — the fallback when `pwsh` is missing.
 // `-UseBasicParsing` keeps that 5.1 fallback away from its Internet Explorer
-// DOM parser (Server Core).
+// DOM parser (Server Core). TLS 1.2 is enabled before the download: a stock
+// Windows PowerShell 5.1 defaults to TLS 1.0 and GitHub refuses it, and the
+// installer script that would enable TLS 1.2 is the very thing being
+// downloaded.
 func installerScript() string {
 	return strings.Join([]string{
 		"$ErrorActionPreference = 'Stop'",
+		"[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12",
 		"$p = Join-Path (Resolve-Path -LiteralPath $env:TEMP).Path ('taskbud-install-' + [guid]::NewGuid().ToString('N') + '.ps1')",
 		"try { irm " + InstallerURL + " -UseBasicParsing -OutFile $p; & $p } finally { try { Remove-Item -LiteralPath $p -ErrorAction SilentlyContinue } catch { } }",
 	}, "; ")

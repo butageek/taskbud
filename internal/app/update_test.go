@@ -24,6 +24,15 @@ func TestInstallerCommandDownloadsThenRunsTheOfficialInstallerAsAFile(t *testing
 	if want := "irm " + InstallerURL + " -UseBasicParsing -OutFile $p"; !strings.Contains(script, want) {
 		t.Errorf("script lacks %q: %q", want, script)
 	}
+	// Stock PS 5.1 defaults to TLS 1.0, which GitHub refuses: TLS 1.2 must
+	// be enabled before the download, not after it (inside install.ps1).
+	tls := "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12"
+	tlsAt, irmAt := strings.Index(script, tls), strings.Index(script, "irm "+InstallerURL)
+	if tlsAt < 0 {
+		t.Errorf("script does not enable TLS 1.2: %q", script)
+	} else if irmAt < 0 || tlsAt > irmAt {
+		t.Errorf("TLS 1.2 is enabled at %d but irm runs at %d: %q", tlsAt, irmAt, script)
+	}
 	for _, want := range []string{"& $p", "finally", "Remove-Item -LiteralPath $p"} {
 		if !strings.Contains(script, want) {
 			t.Errorf("script lacks %q: %q", want, script)

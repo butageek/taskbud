@@ -6,7 +6,8 @@
 #   irm https://raw.githubusercontent.com/butageek/taskbud/main/tools/install.ps1 | iex
 # Windows PowerShell 5.1 cannot iex a script with a param block - there,
 # download it and run it as a file:
-#   powershell -c "irm https://raw.githubusercontent.com/butageek/taskbud/main/tools/install.ps1 -OutFile $env:TEMP\taskbud-install.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\taskbud-install.ps1"
+#   powershell -c "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; irm https://raw.githubusercontent.com/butageek/taskbud/main/tools/install.ps1 -OutFile $env:TEMP\taskbud-install.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\taskbud-install.ps1"
+# (TLS 1.2 first: stock 5.1 defaults to TLS 1.0, which GitHub refuses.)
 #
 # More control:
 #   powershell -ExecutionPolicy Bypass -File tools\install.ps1 -Version 0.1.0
