@@ -23,7 +23,8 @@ views — both projections of one tree.
   bottom of the List view; reopening any part of a tree keeps the rest beside it instead of
   splitting the family.
 - **Board** — To do / In progress / Done columns with cross-column drag, subtask progress bars.
-- **Detail panel** — status, priority, due/start date, notes, subtasks, breadcrumbs.
+- **Detail panel** — status, priority, due/start date, autosaved notes, reorderable subtasks (with
+  subtree delete confirmation and undo), breadcrumbs.
 - **Search** — SQLite FTS5 (porter + unicode), prefix queries, `Ctrl+K` command palette.
 - **Updates** — checks GitHub Releases after launch; *Install update* runs the official installer
   in place, then Taskbud restarts. Nothing installs without a click.
@@ -37,7 +38,7 @@ views — both projections of one tree.
 | Shell | mygo (pure Go, no cgo) on WebView2 — tray, global hotkey, single instance, typed IPC; a ~17 MB exe (a 7 MB download) that needs no redistributable and ships no DLL |
 | Backend | Go 1.27: `modernc.org/sqlite` (pure-Go SQLite, WAL, FTS5), `net/http` for the release feed |
 | Frontend | React 19 + TypeScript (strict), Vite 8, Tailwind CSS v4, Radix primitives, dnd-kit, @tanstack/react-virtual, Zustand, date-fns, sonner, `mygo-runtime` |
-| Quality | `go test` (ordering / db / models / settings / hotkey / update / shell), `go vet`, `gofmt`, `node --test` (ordering parity + NL parser + hotkey recorder), `tsc --noEmit`, Biome, `python3 -m unittest discover -s tools/tests` (the release gates) |
+| Quality | `go test` (ordering / db / models / settings / hotkey / update / shell), `go vet`, `gofmt`, `node --test` (ordering parity, NL parser, hotkey recorder, store), `tsc --noEmit`, Biome, `python3 -m unittest discover -s tools/tests` (the release gates) |
 
 ### Layout
 
@@ -70,8 +71,8 @@ src/                  React app
 ```
 
 **One source of truth, two projections.** Tasks live in a normalized Zustand store;
-every mutation is applied optimistically, sent over mygo's typed IPC, and reconciled with the
-canonical row Go returns (including any rebalanced `orderKey`s).
+every mutation is applied optimistically, serialized in FIFO order over mygo's typed IPC, and
+reconciled with the canonical row Go returns (including any rebalanced `orderKey`s).
 
 ### Ordering keys
 
@@ -111,8 +112,10 @@ Installed with `-InstallDir`? Pass the same `-InstallDir` to the uninstaller; it
 Windows PowerShell 5.1 cannot `iex` a script with a parameter block. There, save the script and run it as a file (the same form works for `uninstall.ps1`):
 
 ```powershell
-powershell -c "irm https://raw.githubusercontent.com/butageek/taskbud/main/tools/install.ps1 -OutFile $env:TEMP\taskbud-install.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\taskbud-install.ps1"
+powershell -c "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; irm https://raw.githubusercontent.com/butageek/taskbud/main/tools/install.ps1 -OutFile $env:TEMP\taskbud-install.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\taskbud-install.ps1"
 ```
+
+(TLS 1.2 is enabled first: stock Windows PowerShell 5.1 defaults to TLS 1.0, which GitHub refuses.)
 
 Options — `-Version X.Y.Z`, `-DownloadUrl <https url>`, `-InstallDir <dir>`, `-AddToPath`, `-Force`, `-NoLaunch`, `-SkipChecksum` — are documented at the top of [`tools/install.ps1`](tools/install.ps1). Manual alternative: grab `taskbud-<version>-win64.zip` from the releases page and run the exe.
 

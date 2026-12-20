@@ -36,7 +36,7 @@ Everything below runs in WSL. CI runs the same things — run them before pushin
 |---|---|
 | `npm ci` | Install exactly what `package-lock.json` says (Node 22.12+, CI uses 24) |
 | `npm run check` | Biome (lint + format) on `src/`, then `tsc --noEmit`. Infos are tolerated; errors are not |
-| `npm test` | TS unit tests (`node --test`, `src/**/*.test.ts`): ordering parity, NL parser, hotkey recorder |
+| `npm test` | TS unit tests (`node --test`, `src/**/*.test.ts`): ordering parity, NL parser, hotkey recorder, store |
 | `npm run build` | Typecheck + Vite bundle into `dist/`. **Run it first**: `main.go` embeds `dist/`, so the root Go package does not compile without it |
 | `go vet ./...` · `GOOS=windows GOARCH=amd64 go vet ./...` | Lint every package for Linux, and again for Windows, which compiles the Windows-only files |
 | `go test ./...` | Go unit tests: ordering, db/FTS5, models, settings, hotkey, update, the shell's service and updater |
@@ -59,7 +59,7 @@ internal/      the domain packages:
                update (the pure half), hotkey (accelerator syntax), app (the shell: the service the
                webview calls, window, tray, hotkey, updater + installer, trace)
 src/           React app: lib/ (ordering port, NL parser, api bridge, hotkey recorder), store/
-               (Zustand, optimistic mutations), views/, components/
+               (Zustand, FIFO-serialized optimistic mutations), views/, components/
 scripts/       make-icon.mjs — the app icon drawn in code (zero dependencies, by design);
                winres.mjs — the exe's Windows resources; build-exe.mjs — the release build
 icons/         generated: icon.ico (the exe's icon) and tray.png
@@ -115,11 +115,12 @@ installer is the upgrader**; the app's "Install update" only runs `tools/install
   `User-Agent: taskbud/<version>`. Only a strict three-part numeric tag newer than the running
   version is offered; garbage and prereleases are "not newer", so a bad tag is never installed.
 - Installing spawns PowerShell (hidden, `CREATE_NO_WINDOW`, absolute path, `pwsh` then Windows
-  PowerShell 5.1) which downloads `tools/install.ps1` to TEMP and runs it as a file —
-  `irm | iex` cannot carry a `param()` block on 5.1. The installer quits this process at its
-  replace step (`taskbud.exe --quit`, see the script) and relaunches it. If the installer exits
-  while the app is still alive it gave up; the state becomes `install_failed` and the dialog
-  points at `%LOCALAPPDATA%\Taskbud\update.log` (stdout+stderr appended there).
+  PowerShell 5.1) which enables TLS 1.2 (stock 5.1 defaults to TLS 1.0, which GitHub refuses),
+  downloads `tools/install.ps1` to TEMP, and runs it as a file — `irm | iex` cannot carry a
+  `param()` block on 5.1. The installer quits this process at its replace step (`taskbud.exe
+  --quit`, see the script) and relaunches it. If the installer exits while the app is still alive
+  it gave up; the state becomes `install_failed` and the dialog points at
+  `%LOCALAPPDATA%\Taskbud\update.log` (stdout+stderr appended there).
 - `releases/latest` must always point at the newest **stable** release: the checker trusts it.
   Re-pushing a tag replaces that release, so the idempotent release.yml stays correct.
 
@@ -194,3 +195,13 @@ Rules:
 - **The WebView2 Runtime is a prerequisite, and its absence is reported.** `mygo.NewWindow` panics
   without a webview; `internal/app/run.go` asks `mygo.WebViewAvailable()` first and tells the user
   where the runtime comes from instead.
+- **Desktop shell lifecycle invariants (`internal/app/`).** Keep three mygo constraints intact:
+  1. Closing the main window with `CloseToTray` off (or no tray) must call `mygo.App.Quit()` —
+     the hidden quick-capture window stays alive, so mygo's last-window-closed hook never fires
+     on its own.
+  2. `mygo.App.OnWillQuit` must destroy `s.tray` so Windows does not leave a ghost tray icon on
+     quit or upgrade.
+  3. `App.Settings()` must stay lock-free (`atomic.Pointer`), never sharing `saveMu` with
+     `SaveSettings` — hotkey registration blocks on the main UI thread, where `OnClose` reads
+     settings, so sharing a mutex causes an AB-BA deadlock. Keep window-handle mutations and reads
+     (`s.win`, `s.capture`) marshaled onto the main thread (`mygo.RunOnMain`).
