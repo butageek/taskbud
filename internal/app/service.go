@@ -113,12 +113,14 @@ func (s *Service) SaveSettings(_ context.Context, in settings.Settings) (setting
 	}
 	in.Hotkey = accel
 
-	// Hold the settings lock across hotkey re-registration and file
-	// persistence so concurrent saves cannot race on settings.json.tmp or
-	// leave memory out of sync with disk.
-	s.app.mu.Lock()
-	defer s.app.mu.Unlock()
-	prev := s.app.settings.Hotkey
+	// Serialize saves (hotkey re-registration + file persistence) so
+	// concurrent saves cannot race on settings.json.tmp or leave memory out
+	// of sync with disk. Readers never take this lock: Settings() loads an
+	// atomic, so a save blocked registering the hotkey on the main thread
+	// cannot deadlock a main-thread Settings() call.
+	s.app.saveMu.Lock()
+	defer s.app.saveMu.Unlock()
+	prev := s.app.Settings().Hotkey
 	if prev != in.Hotkey {
 		if err := setHotkey(s.app.Hotkeys, prev, in.Hotkey); err != nil {
 			return settings.Settings{}, err
@@ -130,7 +132,7 @@ func (s *Service) SaveSettings(_ context.Context, in settings.Settings) (setting
 		}
 		return settings.Settings{}, err
 	}
-	s.app.settings = in
+	s.app.storeSettings(in)
 	return in, nil
 }
 

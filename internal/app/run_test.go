@@ -202,6 +202,25 @@ func TestCaptureWindowIsAFloatingQuickEntryPanel(t *testing.T) {
 	}
 }
 
+func TestDecideClose(t *testing.T) {
+	for _, tc := range []struct {
+		name                         string
+		quitting, closeToTray, hasTr bool
+		want                         closeDecision
+	}{
+		{"quitting lets the close through", true, true, true, closeAllow},
+		{"quitting wins over no-tray", true, false, false, closeAllow},
+		{"close-to-tray with a tray hides", false, true, true, closeHide},
+		{"close-to-tray off quits instead of stranding capture", false, false, true, closeQuit},
+		{"no tray quits instead of stranding capture", false, true, false, closeQuit},
+		{"no tray and no close-to-tray quits", false, false, false, closeQuit},
+	} {
+		if got := decideClose(tc.quitting, tc.closeToTray, tc.hasTr); got != tc.want {
+			t.Errorf("%s: decideClose(%v, %v, %v) = %v, want %v", tc.name, tc.quitting, tc.closeToTray, tc.hasTr, got, tc.want)
+		}
+	}
+}
+
 func TestMainFallbackStandsDownOnceThePageIsReady(t *testing.T) {
 	// The safety net only stands in for a page that never became ready. Once
 	// OnReadyToShow has run, a hidden main window was hidden on purpose

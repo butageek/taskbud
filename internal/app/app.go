@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 
 	"github.com/butageek/taskbud/internal/db"
 	"github.com/butageek/taskbud/internal/settings"
@@ -45,8 +46,12 @@ type App struct {
 	Hotkeys      HotkeyRegister
 	Updater      *Updater
 
-	mu       sync.Mutex
-	settings settings.Settings
+	// saveMu serializes SaveSettings (hotkey re-registration + disk write).
+	// It is deliberately separate from the settings value itself, held in an
+	// atomic: Settings() must never block behind UnregisterAll/Register,
+	// which block on the main UI thread that Settings() callers may be on.
+	saveMu      sync.Mutex
+	settingsVal atomic.Pointer[settings.Settings]
 }
 
 // Open reads what the app needs from its data directory: the settings and the
@@ -65,13 +70,14 @@ func Open(dataDir string, hotkeys HotkeyRegister, updater *Updater) (*App, error
 	if err != nil {
 		return nil, err
 	}
-	return &App{
+	a := &App{
 		DB:           database,
 		SettingsPath: settingsPath,
 		Hotkeys:      hotkeys,
 		Updater:      updater,
-		settings:     loaded,
-	}, nil
+	}
+	a.storeSettings(loaded)
+	return a, nil
 }
 
 // Close releases the database.
@@ -82,9 +88,16 @@ func (a *App) Close() error {
 	return nil
 }
 
-// Settings is the settings as last loaded or saved.
+// Settings is the settings as last loaded or saved. It only loads the
+// atomic pointer, so it never waits on a save in progress.
 func (a *App) Settings() settings.Settings {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.settings
+	if p := a.settingsVal.Load(); p != nil {
+		return *p
+	}
+	return settings.Default()
+}
+
+// storeSettings publishes s as the current settings.
+func (a *App) storeSettings(s settings.Settings) {
+	a.settingsVal.Store(&s)
 }

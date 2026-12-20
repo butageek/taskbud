@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -190,6 +191,60 @@ func TestSaveSettingsKeepsTheWorkingHotkeyWhenAChangeFails(t *testing.T) {
 	}
 	if got, _ := s.GetSettings(context.Background()); got != settings.Default() {
 		t.Fatalf("memory = %+v", got)
+	}
+}
+
+// blockingHotkeys blocks inside Register until released, standing in for
+// mygo's register, which blocks on the main UI thread.
+type blockingHotkeys struct {
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingHotkeys) UnregisterAll() {}
+
+func (b *blockingHotkeys) Register(string) error {
+	b.once.Do(func() { close(b.entered) })
+	<-b.release
+	return nil
+}
+
+func TestSettingsDoesNotBlockWhileSaveSettingsRegistersTheHotkey(t *testing.T) {
+	a, s, _ := newTestApp(t)
+	blocker := &blockingHotkeys{entered: make(chan struct{}), release: make(chan struct{})}
+	a.Hotkeys = blocker
+	in := settings.Default()
+	in.Hotkey = "Ctrl+K"
+	saved := make(chan error, 1)
+	go func() {
+		_, err := s.SaveSettings(context.Background(), in)
+		saved <- err
+	}()
+	select {
+	case <-blocker.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("SaveSettings never reached hotkey registration")
+	}
+	// On the old single-lock design this call deadlocked: the main thread
+	// (win.OnClose) asked for Settings() while the save held the lock across
+	// a main-thread hotkey registration.
+	got := make(chan settings.Settings, 1)
+	go func() { got <- a.Settings() }()
+	select {
+	case current := <-got:
+		if current.Hotkey != "Alt+Q" {
+			t.Fatalf("settings during the blocked save = %+v, want the previous Alt+Q", current)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Settings() blocked behind SaveSettings")
+	}
+	close(blocker.release)
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Settings(); got.Hotkey != "Ctrl+K" {
+		t.Fatalf("settings after the save = %+v", got)
 	}
 }
 

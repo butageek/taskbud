@@ -80,6 +80,16 @@ func Run(a *App, o Options) error {
 	// OnClose lets the quit's closes through: the user's close hides to the
 	// tray, a quit must reach every window.
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { s.quitting.Store(true) })
+	mygo.App.OnQuitCanceled(func() { s.quitting.Store(false) })
+	// mygo does not destroy the tray on exit; without this the icon would
+	// linger as a ghost until hovered (the quit / --quit / update paths).
+	// OnWillQuit runs on the main thread after the windows have closed and
+	// before the loop stops, as in mygo's tray examples.
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		if s.tray != nil {
+			s.tray.Destroy()
+		}
+	})
 	mygo.App.OnQuit(func() { Trace("RunEvent::Exit pid=%d", os.Getpid()) })
 	mygo.App.WhenReady(func() {
 		if err := s.setup(o); err != nil {
@@ -192,14 +202,50 @@ func (s *shell) newWindow() *mygo.Window {
 	})
 	win.OnClose(func(e *mygo.CloseEvent) {
 		Trace("CloseRequested")
-		if s.quitting.Load() || !s.app.Settings().CloseToTray || s.tray == nil {
+		// The capture window is an independent top-level window, so letting
+		// this one close without quitting would leave a zombie process:
+		// lastWindowClosed never fires while capture exists, and showMain
+		// would find only a destroyed window. Preventing this close and
+		// quitting instead lets prepareQuit set quitting (OnBeforeQuit) and
+		// close both windows through their OnClose handlers.
+		switch decideClose(s.quitting.Load(), s.app.Settings().CloseToTray, s.tray != nil) {
+		case closeAllow:
 			return
+		case closeQuit:
+			e.PreventDefault()
+			s.quit("window close")
+		default:
+			log.Print("hiding to tray")
+			e.PreventDefault()
+			win.Hide()
 		}
-		log.Print("hiding to tray")
-		e.PreventDefault()
-		win.Hide()
 	})
 	return win
+}
+
+// closeDecision is what the main window's OnClose should do.
+type closeDecision int
+
+const (
+	// closeAllow lets the close proceed (a quit is already under way).
+	closeAllow closeDecision = iota
+	// closeHide hides the window to the tray instead of closing it.
+	closeHide
+	// closeQuit prevents this close and quits the app instead.
+	closeQuit
+)
+
+// decideClose maps (quitting, closeToTray, hasTray) onto the close action:
+// hiding is only possible with a tray to hide to.
+func decideClose(quitting, closeToTray, hasTray bool) closeDecision {
+	switch {
+	case quitting:
+		return closeAllow
+	case !closeToTray || !hasTray:
+		return closeQuit
+	default:
+		return closeHide
+	}
 }
 
 // fallbackShows reports whether the main window's startup safety net should
@@ -351,20 +397,25 @@ func sameScale(a, b float64) bool {
 }
 
 // openTask brings the main window forward and asks its page to open id.
-// The standalone quick-capture panel calls it after adding a task.
+// The standalone quick-capture panel calls it after adding a task, through
+// Service.OpenTask on an IPC worker goroutine. Marshaling onto the main
+// thread confines every read of s.win/s.capture to the thread that mutates
+// them (newCaptureWindow), so the capture/window switch cannot race.
 func (s *shell) openTask(id string) {
-	if id == "" {
-		return
-	}
-	w := s.win
-	if w == nil || w.IsDestroyed() {
-		log.Print("main window not found")
-		return
-	}
-	s.showMain()
-	if err := RevealTask.Emit(w, id); err != nil {
-		log.Printf("taskbud:reveal-task event: %v", err)
-	}
+	mygo.RunOnMain(func() {
+		if id == "" {
+			return
+		}
+		w := s.win
+		if w == nil || w.IsDestroyed() {
+			log.Print("main window not found")
+			return
+		}
+		s.showMain()
+		if err := RevealTask.Emit(w, id); err != nil {
+			log.Printf("taskbud:reveal-task event: %v", err)
+		}
+	})
 }
 
 // newTray makes the tray icon: a left click opens the window, the right
@@ -423,7 +474,7 @@ func (s *shell) secondLaunch(args []string) {
 }
 
 // quit is the one way the app exits on purpose: mygo's normal quit, which
-// saves the window state and removes the tray icon.
+// saves the window state; the tray icon is destroyed in OnWillQuit.
 func (s *shell) quit(why string) {
 	Trace("exit requested (%s)", why)
 	mygo.App.Quit()
