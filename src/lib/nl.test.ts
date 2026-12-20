@@ -36,6 +36,14 @@ test("extracts relative dates", () => {
   assert.equal(parseQuickText("Pay 2026-02-31", now).dueDate, null);
 });
 
+test("huge relative offsets are skipped instead of throwing Invalid time value", () => {
+  assert.equal(parseQuickText("Task in 100000000 days", now).dueDate, null);
+  assert.equal(parseQuickText("Task in 100000000 weeks", now).dueDate, null);
+  // Past year 9999 would format as a five-digit year Go's parseDate rejects.
+  assert.equal(parseQuickText("Task in 3000000 days", now).dueDate, null);
+  assert.equal(parseQuickText("Task in 100000 days", now).dueDate, "2300-05-21");
+});
+
 test("quick capture input is always top-level, keeping parsed date and priority", () => {
   assert.deepEqual(quickCaptureInput(parseQuickText("Call the bank tomorrow !high", now)), {
     parentId: null,

@@ -78,7 +78,13 @@ export function InlineTitle({
         // Re-arm for persistent editors (like DetailPanel) that stay mounted across edits.
         committed.current = false;
       }}
-      onChange={(e) => onChange?.(e.target.value)}
+      onChange={(e) => {
+        // A new edit re-arms the editor: Enter commits without blurring a
+        // persistent editor (DetailPanel), so without this the next Enter,
+        // Escape or blur would be swallowed as already-committed.
+        committed.current = false;
+        onChange?.(e.target.value);
+      }}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.nativeEvent.isComposing) return;

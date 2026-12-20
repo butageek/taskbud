@@ -432,23 +432,32 @@ export function ListView() {
     }
   }, [focusedId]);
 
-  // Reveal requests (command palette, quick capture "View").
-  useEffect(() => {
-    if (!reveal) return;
-    const i = indexOf(reveal.id);
-    if (i >= 0) {
-      virtualizer.scrollToIndex(i, { align: "center" });
-      setFocusedId(reveal.id);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reveal?.nonce, indexOf, reveal, virtualizer.scrollToIndex]);
-
-  // Scroll a newly selected task into view only when `selectedId` changes —
-  // never hijack the user's scroll position when another row is edited.
   const indexOfRef = useRef(indexOf);
   indexOfRef.current = indexOf;
   const virtualizerRef = useRef(virtualizer);
   virtualizerRef.current = virtualizer;
+
+  // Reveal requests (command palette, quick capture "View") fire once per
+  // nonce: `indexOf` changes on every list mutation, so depending on it
+  // (with reveal never cleared) yanked scroll and focus back to the old
+  // task on every later edit. The refs read the latest rows/virtualizer;
+  // the nonce ref + clearing the consumed reveal stop any repeat, while
+  // an as-yet-invisible target (completed section still expanding) is
+  // retried on the next rows change without scrolling anywhere meanwhile.
+  const lastHandledRevealNonce = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: displayRows is a retry trigger only (refs read the latest rows); the nonce guard makes reruns no-ops once handled
+  useEffect(() => {
+    if (!reveal || reveal.nonce === lastHandledRevealNonce.current) return;
+    const i = indexOfRef.current(reveal.id);
+    if (i < 0) return;
+    lastHandledRevealNonce.current = reveal.nonce;
+    virtualizerRef.current.scrollToIndex(i, { align: "center" });
+    setFocusedId(reveal.id);
+    useUi.setState({ reveal: null });
+  }, [reveal, displayRows]);
+
+  // Scroll a newly selected task into view only when `selectedId` changes —
+  // never hijack the user's scroll position when another row is edited.
   useEffect(() => {
     if (!selectedId) return;
     const i = indexOfRef.current(selectedId);
@@ -867,7 +876,11 @@ export function ListView() {
     const pos = y < rect.height * 0.28 ? "before" : y > rect.height * 0.72 ? "after" : "child";
     return { id, pos: pos as "before" | "after" | "child" };
   };
-  const onDragOver = (e: DragMoveEvent) => setDropTarget(computeTarget(e.over));
+  // onDragMove (not only onDragOver) keeps the drop band and the sideways
+  // indent/outdent feedback in sync while the pointer moves within a row:
+  // onDragOver fires only when the droppable under the pointer changes.
+  const onDragMove = (e: DragMoveEvent) => setDropTarget(computeTarget(e.over));
+  const onDragOver = onDragMove;
   const onDragEnd = (e: DragEndEvent) => {
     const target = computeTarget(e.over);
     const src = activeId;
@@ -929,6 +942,7 @@ export function ListView() {
         collisionDetection={pointerWithin}
         measuring={{ droppable: { measure: measureVisualRect } }}
         onDragStart={onDragStart}
+        onDragMove={onDragMove}
         onDragOver={onDragOver}
         onDragEnd={onDragEnd}
         onDragCancel={onDragCancel}

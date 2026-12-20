@@ -50,6 +50,7 @@ export function DetailPanel() {
   const panelRef = useRef<HTMLElement>(null);
   const notesDraft = useRef<{ id: string; value: string } | null>(null);
   const titleDraft = useRef<{ id: string; value: string } | null>(null);
+  const notesSaveTimer = useRef<number | null>(null);
   const open = detailOpen && Boolean(liveTask);
   if (open && liveTask) lastTaskRef.current = liveTask;
 
@@ -86,14 +87,56 @@ export function DetailPanel() {
     [update],
   );
 
-  const flushDrafts = useCallback(() => {
+  const cancelNotesTimer = useCallback(() => {
+    if (notesSaveTimer.current !== null) {
+      window.clearTimeout(notesSaveTimer.current);
+      notesSaveTimer.current = null;
+    }
+  }, []);
+
+  const flushNotesDraft = useCallback(() => {
+    cancelNotesTimer();
     const notes = notesDraft.current;
     notesDraft.current = null;
     if (notes) saveNotes(notes.id, notes.value);
+  }, [cancelNotesTimer, saveNotes]);
+
+  const flushDrafts = useCallback(() => {
+    cancelNotesTimer();
+    const notes = notesDraft.current;
+    notesDraft.current = null;
     const title = titleDraft.current;
     titleDraft.current = null;
+    if (notes && title && notes.id === title.id) {
+      // One patch for both drafts of the same task, not two racing writes.
+      const current = useTasks.getState().byId[notes.id];
+      if (current) {
+        const patch: { title?: string; notes?: string } = {};
+        const t = title.value.trim();
+        if (t && t !== current.title) patch.title = t;
+        else if (!t && current.title !== "Untitled") patch.title = "Untitled";
+        if (notes.value !== current.notes) patch.notes = notes.value;
+        if (patch.title !== undefined || patch.notes !== undefined) {
+          void update(notes.id, patch).catch((e) =>
+            toast.error("Couldn't save changes", { description: String(e) }),
+          );
+        }
+        return;
+      }
+    }
+    if (notes) saveNotes(notes.id, notes.value);
     if (title) saveTitle(title.id, title.value);
-  }, [saveNotes, saveTitle]);
+  }, [cancelNotesTimer, saveNotes, saveTitle, update]);
+
+  /** Debounced autosave for notes, so a close never loses a long edit. */
+  const scheduleNotesSave = useCallback(
+    (id: string, value: string) => {
+      notesDraft.current = { id, value };
+      cancelNotesTimer();
+      notesSaveTimer.current = window.setTimeout(flushNotesDraft, 450);
+    },
+    [cancelNotesTimer, flushNotesDraft],
+  );
 
   // Save any pending title/notes edits whenever the panel closes, switches to
   // another task, or unmounts. The inputs are uncontrolled and the panel can be
@@ -104,6 +147,29 @@ export function DetailPanel() {
       if (id) flushDrafts();
     };
   }, [liveTask?.id, flushDrafts]);
+
+  // Closing the window (or hiding to the tray, then quitting/updating)
+  // fires none of the element blur/pointer paths above, so flush pending
+  // drafts on the window-level lifecycle signals instead. This only saves
+  // the drafts; InlineTitle keeps its own Escape/commit state untouched.
+  useEffect(() => {
+    if (!open) return;
+    const flush = () => {
+      if (notesDraft.current || titleDraft.current) flushDrafts();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("blur", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("blur", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [open, flushDrafts]);
 
   // Clicking anywhere outside the flyout closes it. Portalled controls opened
   // from the panel (selects, date pickers), dialogs and the task context menu
@@ -339,9 +405,7 @@ export function DetailPanel() {
                 defaultValue={task.notes}
                 placeholder="Add notes…"
                 className="autogrow min-h-[60px] rounded-md border-transparent bg-transparent px-0 py-1 text-[13px] transition-[background-color,padding,border-color] duration-150 focus:border-line focus:bg-input focus:px-2"
-                onChange={(e) => {
-                  notesDraft.current = { id: task.id, value: e.currentTarget.value };
-                }}
+                onChange={(e) => scheduleNotesSave(task.id, e.currentTarget.value)}
                 onBlur={(e) => {
                   notesDraft.current = { id: task.id, value: e.currentTarget.value };
                   flushDrafts();
@@ -373,6 +437,7 @@ function Subtasks({ task }: { task: Task }) {
   const update = useTasks((s) => s.update);
   const remove = useTasks((s) => s.remove);
   const move = useTasks((s) => s.move);
+  const childrenOf = useTasks((s) => s.children);
   const select = useUi((s) => s.select);
   const [adding, setAdding] = useState(false);
   const [addKey, setAddKey] = useState(0);
@@ -389,6 +454,45 @@ function Subtasks({ task }: { task: Task }) {
     },
     [create, task.id],
   );
+
+  // Same safe delete as the panel's own button and the list: a subtask with
+  // children gets the confirmation dialog, a leaf gets an Undo toast that
+  // recreates it at its original slot — never a silent subtree cascade.
+  const removeSubtask = (k: Task) => {
+    if ((childrenOf[k.id]?.length ?? 0) > 0) {
+      useUi.setState({ deleteRequest: k.id });
+      return;
+    }
+    const idx = kids.findIndex((x) => x.id === k.id);
+    const prev = idx > 0 ? (kids[idx - 1]?.id ?? null) : null;
+    const next = idx >= 0 && idx < kids.length - 1 ? (kids[idx + 1]?.id ?? null) : null;
+    const snapshot = k;
+    void remove(snapshot.id)
+      .then(() => {
+        toast("Deleted", {
+          description: snapshot.title,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              void create({
+                id: snapshot.id,
+                parentId: snapshot.parentId,
+                title: snapshot.title,
+                notes: snapshot.notes,
+                status: snapshot.status,
+                priority: snapshot.priority,
+                dueDate: snapshot.dueDate,
+                startDate: snapshot.startDate,
+                estimateMinutes: snapshot.estimateMinutes,
+                afterId: prev,
+                beforeId: next,
+              }).catch((e) => toast.error("Couldn't restore task", { description: String(e) }));
+            },
+          },
+        });
+      })
+      .catch((e) => toast.error("Couldn't delete task", { description: String(e) }));
+  };
 
   const onDragEnd = (e: DragEndEvent) => {
     const { active, over } = e;
@@ -440,7 +544,7 @@ function Subtasks({ task }: { task: Task }) {
                     status: k.status === "done" ? "todo" : k.status === "todo" ? "inProgress" : "done",
                   })
                 }
-                onRemove={() => void remove(k.id)}
+                onRemove={() => removeSubtask(k)}
               />
             ))}
           </ul>

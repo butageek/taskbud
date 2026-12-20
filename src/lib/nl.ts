@@ -33,6 +33,11 @@ const WD =
 const MONTHS =
   "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
 
+/** A date worth formatting as YYYY-MM-DD: valid, and within the four-digit years Go accepts. */
+function isFormattable(d: Date | null): d is Date {
+  return d !== null && !Number.isNaN(d.getTime()) && d.getFullYear() >= 1 && d.getFullYear() <= 9999;
+}
+
 /** Remove exactly the matched range (String.replace would hit the first look-alike). */
 function cut(text: string, m: RegExpExecArray): string {
   const i = m.index ?? 0;
@@ -164,7 +169,9 @@ export function parseQuickText(input: string, now: Date = today()): ParsedQuick 
       const m = rule.re.exec(title);
       if (!m) continue;
       const d = rule.fn(m);
-      if (!d) continue;
+      // Invalid Date is truthy: formatting it throws RangeError and would
+      // crash the capture form's render. Skip out-of-range offsets too.
+      if (!isFormattable(d)) continue;
       dueDate = format(d, "yyyy-MM-dd");
       title = cut(title, m);
       break;
@@ -174,7 +181,7 @@ export function parseQuickText(input: string, now: Date = today()): ParsedQuick 
   // ---- "apr 15", "15 apr", "Aug 3 2027"
   if (!dueDate) {
     const d = parseMonthDate(title, now);
-    if (d) {
+    if (isFormattable(d)) {
       dueDate = format(d, "yyyy-MM-dd");
       const mm = MONTH_DATE_RE.exec(title);
       title = mm ? cut(title, mm) : title;
